@@ -1247,7 +1247,7 @@
     const bar = (pct, c) => `<div class="mbar"><i style="width:${Math.min(100, pct)}%;background:${c}"></i></div>`;
     openSheet('ماليتي', `
       <div class="card hero"><div class="lbl">اللي بقى إلك — هالشهر</div><div class="big">${fmt(m.left)}<small>د.ع</small></div>
-        <div class="me-sp"><div><span>سحبت من المكتب</span><b>${fmt(m.withdraw)}</b></div><div><span>مصاريفك</span><b class="red">${fmt(m.expense)}</b></div>
+        <div class="me-sp"><div><span>وصل جيبك</span><b>${fmt(m.withdraw)}</b></div>${m.officePaid ? `<div><span>مصاريف مكتب من جيبك</span><b class="red">${fmt(m.officePaid)}</b></div>` : ''}<div><span>مصاريفك</span><b class="red">${fmt(m.expense)}</b></div>
         <div><span>أقساط ديون</span><b>${fmt(m.debtPay)}</b></div><div><span>${m.forecast ? `نهاية الشهر (${m.forecast.daysLeft} يوم)` : 'ادّخرت'}</span><b dir="ltr" style="display:inline-block" class="${m.forecast && m.forecast.left < 0 ? 'red' : 'green'}">${fmt(m.forecast ? m.forecast.left : m.saved)}</b></div></div></div>
       <div class="grid2" style="margin-bottom:10px"><button class="btn btn-gold" id="ex">${icon('plus', 17)} مصروف</button><button class="btn btn-ghost" id="wd">${icon('wallet', 17)} سحب</button></div>
       ${pendingRows(['me:move', 'me:moveDelete', 'owner:back'])}
@@ -1275,19 +1275,19 @@
     openSheet(kind === 'expense' ? 'مصروف شخصي' : 'سحبت من المكتب', `
       ${moneyField('amt', 'المبلغ')}
       ${kind === 'expense' ? `<div class="field me-cat"><label>القسم</label>${seg('cat', cats.slice(0, 4).map((c) => [c, c]), cats[0])}<div style="height:6px"></div>${seg('cat2', cats.slice(4).map((c) => [c, c]), '')}</div>`
-        : `<div class="field"><label>من وين؟</label>${seg('fb', [['1', 'من صندوق المكتب'], ['0', 'من البنك / خارج']], '1')}</div>`}
+        : '<div class="foot-note">سحب من الدرج بنص اليوم. الجرد نفسه ينحسب لجيبك وحده.</div>'}
       <div class="field"><label>ملاحظة (اختياري)</label><input class="input" name="no"></div>
       <button class="btn btn-gold btn-block" id="ok">${icon('check', 18)} حفظ</button>`, (sb) => {
       let cat = cats[0];
       const a = bindSeg(sb, 'cat', (v) => { cat = v; sb.querySelectorAll('[data-seg="cat2"] button').forEach((b) => b.classList.remove('on')); });
       bindSeg(sb, 'cat2', (v) => { cat = v; sb.querySelectorAll('[data-seg="cat"] button').forEach((b) => b.classList.remove('on')); });
-      const fb = bindSeg(sb, 'fb'); void a;
+      void a;
       setTimeout(() => sb.querySelector('[name=amt]').focus(), 300);
       sb.querySelector('#ok').onclick = () => {
         const amount = mval(sb, 'amt'); if (!amount) return toast('اكتب المبلغ', true);
         const notes = val(sb, 'no');
         if (kind === 'expense') sendOp('me:move', { kind, amount, category: cat, notes }, `مصروف شخصي: ${cat} ${fmt(amount)}`);
-        else { const from_box = fb() !== '0'; sendOp('me:move', { kind, amount, from_box, notes }, `سحب شخصي ${from_box ? 'من الصندوق' : 'من خارج الصندوق'} ${fmt(amount)}`); }
+        else sendOp('me:move', { kind, amount, from_box: true, notes }, `سحب من الدرج ${fmt(amount)}`);
       };
     });
   }
