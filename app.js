@@ -179,8 +179,11 @@
     const op = { id: uid(), type, payload, user: S.user.username, at: new Date().toISOString() };
     saveQueue([...queue(), { ...op, label, sent: false }]);
     closeSheet();
-    toast(srvUrl() ? 'تم الحفظ — يُطبَّق في المكتب خلال ثوانٍ' : 'تم الحفظ — يُطبَّق في المكتب خلال دقيقة');
+    // أوامر «ماليتي» تنحسب بالآيفون فوراً: نرجّع الصفحة بالرقم الجديد
+    const mine = ME_OPS.includes(type);
+    toast(mine ? 'انحسبت — والحاسبة تسجلها أول ما تشتغل' : srvUrl() ? 'تم الحفظ — يُطبَّق في المكتب خلال ثوانٍ' : 'تم الحفظ — يُطبَّق في المكتب خلال دقيقة');
     render();
+    if (mine) setTimeout(meSheet, 320);
     flushQueue();
     return true;
   }
@@ -668,7 +671,7 @@
     const r = (k, i, c, t, sub = '') => `<button class="item" data-more="${k}"><div class="av" style="background:${c}22;color:${c}">${icon(i, 18)}</div><div class="m"><b>${t}</b>${sub ? `<span>${sub}</span>` : ''}</div><div class="e">${icon('chevL', 16)}</div></button>`;
     return `${title('المزيد', `${esc(S.user?.full_name || '')} · المدير`)}${statusBars()}
       <h2 class="sec">إلك بس</h2><div class="card flush">
-        ${r('me', 'lock', '#e3c37b', 'ماليتي', me ? `يبقى إلك ${fmt(me.left)}${me.officeOwes ? ` · المكتب مدين إلك ${fmt(me.officeOwes)}` : ''}` : '')}
+        ${r('me', 'lock', '#e3c37b', 'ماليتي', me ? `يبقى إلك ${fmt(meView().bal?.total ?? me.left)}${me.officeOwes ? ` · المكتب مدين إلك ${fmt(me.officeOwes)}` : ''}` : '')}
         ${L ? r('dep', 'hand', '#e3c37b', 'حطيت فلوس من عندي', L.owed ? `المكتب مدين إلك ${fmt(L.owed)}` : 'إيداع بالصندوق') : ''}</div>
       ${L ? `<h2 class="sec">الموظفين</h2><div class="card flush">
         ${r('staff', 'users', '#6e98f5', 'الموظفون والصلاحيات', `${(sn.staff || []).filter((u) => u.role !== 'admin').length} موظف`)}
@@ -1221,9 +1224,76 @@
   }
 
   // ═════════════ «ماليتي» — للمدير فقط (من S.snap.me) ═════════════
+  // الآيفون يحسب أوامره بنفسه فوراً: آخر صورة من الحاسبة + الأوامر اللي بعدها ما طبّقتها (pending)
+  const ME_OPS = ['me:move', 'me:moveUpdate', 'me:moveDelete', 'me:adjust', 'me:adjustDelete', 'me:toMe', 'me:spendAll', 'me:debtSave', 'me:debtDelete', 'me:cfgSave'];
+  function meView() {
+    const base = S.snap?.me; if (!base) return null;
+    const m = JSON.parse(JSON.stringify(base));
+    // برنامج مكتب أقدم من 2.12: ما يرسل الكاش/البطاقات ولا التسويات
+    if (!m.bal) m.bal = { cash: m.left || 0, card: 0, total: m.left || 0 };
+    m.adjusts = m.adjusts || []; m.days = (m.days || []).map((d) => ({ card: 0, cash: d.amount, cashPart: d.amount, auto: d.amount, to_me: null, ...d }));
+    m.fromClose = m.fromClose || 0; m.officePaid = m.officePaid || 0; m.adjust = m.adjust || 0;
+    const ym = (m.month || todayStr().slice(0, 7));
+    const inMonth = (d) => String(d || todayStr()).slice(0, 7) === ym;
+    const OUT = ['expense', 'debt_pay', 'reserve_in'];
+    // أثر الحركة على جيبك (+ يزيد، − ينقص) وعلى أرقام الشهر
+    const eff = (x, k) => {
+      const v = x.amount * k; const mth = x.kind === 'withdraw' ? 'cash' : (x.method || 'cash');
+      const sg = OUT.includes(x.kind) ? -1 : 1; m.bal[mth] += sg * v; m.bal.total += sg * v;
+      if (!inMonth(x.day)) return;
+      if (x.kind === 'expense') { m.expense += v; m.byCat[x.category || 'أخرى'] = (m.byCat[x.category || 'أخرى'] || 0) + v; }
+      if (x.kind === 'debt_pay') m.debtPay += v;
+      if (x.kind === 'withdraw') m.withdraw += v;
+      if (x.kind === 'reserve_in') { m.saved += v; m.reserve += v; }
+      if (x.kind === 'reserve_out') { m.saved -= v; m.reserve -= v; }
+      if (x.kind === 'debt_pay') { const d = m.debts.find((y) => y.id === x.debt_id); if (d) { d.paid += v; d.remaining = Math.max(0, d.total - d.paid); } }
+    };
+    let n = 0;
+    for (const o of queue().filter((q) => ME_OPS.includes(q.type))) {
+      const p = o.payload || {}; n += 1;
+      if (o.type === 'me:move') {
+        const x = { id: `p${o.id}`, pending: true, kind: p.kind, amount: p.amount, category: p.kind === 'expense' ? p.category : null, notes: p.notes, debt_id: p.debt_id, method: p.kind === 'withdraw' ? 'cash' : (p.method || 'cash'), from_box: p.kind === 'withdraw' ? 1 : 0, day: p.day || todayStr(), debt_name: m.debts.find((d) => d.id === p.debt_id)?.name };
+        eff(x, 1); if (inMonth(x.day)) m.moves.unshift(x);
+      } else if (o.type === 'me:moveUpdate' || o.type === 'me:moveDelete') {
+        const i = m.moves.findIndex((y) => String(y.id) === String(p.id)); if (i < 0) continue;
+        const x = m.moves[i]; eff(x, -1);
+        if (o.type === 'me:moveDelete') { m.moves.splice(i, 1); continue; }
+        const y = { ...x, amount: p.amount, category: x.kind === 'expense' ? (p.category || x.category) : null, notes: p.notes, day: p.day || x.day, method: x.kind === 'withdraw' ? 'cash' : (p.method || 'cash'), pending: true };
+        eff(y, 1); m.moves[i] = y;
+      } else if (o.type === 'me:adjust') {
+        const mth = p.method === 'card' ? 'card' : 'cash'; const diff = (p.counted || 0) - m.bal[mth]; if (!diff) continue;
+        m.bal[mth] += diff; m.bal.total += diff; m.adjust = (m.adjust || 0) + diff;
+        m.adjusts.unshift({ id: `p${o.id}`, pending: true, amount: diff, method: mth, reason: ({ last: 'باقي من الشهر الفات', client: 'زبون انطاني وما سجلته', spent: 'صرفت وما سجلته', office: 'دفعت للمكتب' })[p.reason] || 'ما أعرف', day: todayStr() });
+      } else if (o.type === 'me:adjustDelete') {
+        const i = m.adjusts.findIndex((y) => String(y.id) === String(p.id)); if (i < 0) continue;
+        const a = m.adjusts[i]; m.bal[a.method] -= a.amount; m.bal.total -= a.amount; m.adjust -= a.amount; m.adjusts.splice(i, 1);
+      } else if (o.type === 'me:toMe') {
+        const d = m.days.find((y) => y.day === p.day); if (!d) continue;
+        const nv = p.amount === null || p.amount === undefined ? d.auto : p.amount; const dv = nv - d.amount;
+        m.bal.cash += dv; m.bal.total += dv; m.withdraw += dv; m.fromClose += dv;
+        Object.assign(d, { amount: nv, cashPart: nv - d.card, to_me: p.amount ?? null, pending: true });
+      } else if (o.type === 'me:spendAll') {
+        ['cash', 'card'].forEach((k) => { const v = m.bal[k]; if (v > 0) eff({ kind: 'expense', amount: v, method: k, category: 'أخرى', day: todayStr() }, 1); });
+        m.moves.unshift({ id: `p${o.id}`, pending: true, kind: 'expense', amount: 0, category: 'أخرى', notes: 'الشهر انصرف بالكامل', day: todayStr() });
+      } else if (o.type === 'me:debtSave') {
+        const d = m.debts.find((y) => String(y.id) === String(p.id));
+        if (d) Object.assign(d, { name: p.name, total: p.total, monthly: p.monthly, remaining: Math.max(0, p.total - d.paid), pending: true });
+        else m.debts.push({ id: `p${o.id}`, pending: true, name: p.name, total: p.total, monthly: p.monthly || 0, paid: 0, remaining: p.total });
+      } else if (o.type === 'me:debtDelete') {
+        m.moves.filter((y) => y.kind === 'debt_pay' && String(y.debt_id) === String(p.id)).forEach((y) => eff(y, -1));
+        m.moves = m.moves.filter((y) => !(y.kind === 'debt_pay' && String(y.debt_id) === String(p.id)));
+        m.debts = m.debts.filter((y) => String(y.id) !== String(p.id));
+      } else if (o.type === 'me:cfgSave' && p.budgets) m.cfg.budgets = p.budgets;
+    }
+    m.left = m.withdraw + m.external - (m.officePaid || 0) - m.expense - m.debtPay - m.saved + (m.adjust || 0);
+    m.debtLeft = m.debts.reduce((a, d) => a + d.remaining, 0);
+    m.pendingN = n;
+    return m;
+  }
+  const PEND = '<span class="chip gold" style="display:inline-block;font-size:10.5px;padding:1px 7px;margin-left:4px">⏳ تتزامن</span>';
   const ME_UNLOCK = 'zm-me-unlocked';
   function meSheet() {
-    const m = S.snap.me;
+    const m = meView();
     if (!m) return toast('حدّث برنامج المكتب على الحاسبة الرئيسية', true);
     let ok = false; try { ok = sessionStorage.getItem(ME_UNLOCK) === '1'; } catch { /* ignore */ }
     if (m.pin && !ok) {
@@ -1252,9 +1322,9 @@
     const panel = {
       mv: () => {
         const rows = [
-          ...m.moves.map((x) => ({ day: x.day, k: `mv:${x.id}`, t: x.category || x.debt_name || MV[x.kind] || '', s: `${esc(x.notes || '')} ${x.day}${how(x)}`, v: `${sign(x)}${fmt(x.amount)}`, c: sign(x) === '+' ? 'green' : '' })),
-          ...m.adjusts.map((x) => ({ day: x.day, k: `adj:${x.id}`, t: `تسوية جيبك${x.method === 'card' ? ' (بطاقات)' : ''}`, s: `${esc(x.reason || '')} · ${x.day}`, v: `${x.amount > 0 ? '+' : '−'}${fmt(Math.abs(x.amount))}`, c: x.amount > 0 ? 'green' : 'red' })),
-          ...m.days.map((x) => ({ day: x.day, k: `day:${x.day}`, t: 'جرد الصندوق', s: `${x.day} · كاش ${fmt(x.cashPart)}${x.card ? ` + بطاقات ${fmt(x.card)}` : ''}`, v: `+${fmt(x.amount)}`, c: 'green' })),
+          ...m.moves.map((x) => ({ day: x.day, k: `mv:${x.id}`, t: x.category || x.debt_name || MV[x.kind] || '', s: `${x.pending ? PEND : ''}${esc(x.notes || '')} ${x.day}${how(x)}`, v: `${sign(x)}${fmt(x.amount)}`, c: sign(x) === '+' ? 'green' : '' })),
+          ...m.adjusts.map((x) => ({ day: x.day, k: `adj:${x.id}`, t: `تسوية جيبك${x.method === 'card' ? ' (بطاقات)' : ''}`, s: `${x.pending ? PEND : ''}${esc(x.reason || '')} · ${x.day}`, v: `${x.amount > 0 ? '+' : '−'}${fmt(Math.abs(x.amount))}`, c: x.amount > 0 ? 'green' : 'red' })),
+          ...m.days.map((x) => ({ day: x.day, k: `day:${x.day}`, t: 'جرد الصندوق', s: `${x.pending ? PEND : ''}${x.day} · كاش ${fmt(x.cashPart)}${x.card ? ` + بطاقات ${fmt(x.card)}` : ''}`, v: `+${fmt(x.amount)}`, c: 'green' })),
         ].sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0));
         return rows.length ? `<div class="card flush">${rows.map((r) => `<button class="item noic press" style="width:100%" data-me="${r.k}"><div class="m"><b>${esc(r.t)}</b><span>${r.s}</span></div><div class="e"><b class="${r.c}">${r.v}</b></div></button>`).join('')}</div>` : '<div class="foot-note">ماكو حركات هالشهر</div>';
       },
@@ -1274,11 +1344,12 @@
     };
     openSheet('ماليتي', `
       <div class="card hero"><div class="lbl">اللي بقى إلك هسه</div><div class="big">${fmt(m.bal.total)}<small>د.ع</small></div>
+        ${m.pendingN ? `<div class="foot-note" style="text-align:right;margin-bottom:6px">⏳ ${m.pendingN} ${m.pendingN > 1 ? 'حركات تتزامن' : 'حركة تتزامن'} ويا الحاسبة · آخر اتصال بالحاسبة ${ago(S.snap.at)}</div>` : ''}
         <div class="me-sp"><div><span>💵 كاش</span><b>${fmt(m.bal.cash)}</b></div><div><span>💳 بطاقات</span><b>${fmt(m.bal.card)}</b></div>
         <div><span>وصل جيبك هالشهر</span><b class="green">${fmt(m.withdraw)}</b></div><div><span>مصاريفك هالشهر</span><b class="red">${fmt(m.expense)}</b></div>
         ${m.officePaid ? `<div><span>مصاريف مكتب من جيبك</span><b class="red">${fmt(m.officePaid)}</b></div>` : ''}${m.debtPay ? `<div><span>أقساط ديون</span><b>${fmt(m.debtPay)}</b></div>` : ''}</div></div>
       <div class="grid3" style="margin-bottom:10px"><button class="pri" id="ex">${icon('plus', 20)}صرفت</button><button id="wd">${icon('wallet', 20)}سحب</button><button id="cnt">${icon('cash', 20)}عدّيت جيبي</button></div>
-      ${pendingRows(['me:move', 'me:moveDelete', 'me:moveUpdate', 'me:adjust', 'me:adjustDelete', 'me:toMe', 'me:spendAll', 'me:debtSave', 'me:debtDelete', 'me:cfgSave', 'owner:back'])}
+      ${pendingRows(['owner:back'])}
       ${m.officeOwes ? `<button class="card item noic press" data-ofc="owes" style="width:100%;margin-bottom:10px"><div class="m"><b>المكتب مدين إلك</b><span>إكمال رواتب وإيداعات من جيبك — اضغط للاسترجاع</span></div><div class="e"><b class="gold num">${fmt(m.officeOwes)}</b></div></button>` : ''}
       <div class="seg scroll" data-seg="mtab" style="margin-bottom:10px">${TABS.map(([v, l]) => `<button type="button" data-v="${v}" class="${v === tab ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div id="mp">${panel[tab]()}</div>
@@ -1312,7 +1383,7 @@
     set(init);
   };
   function meMoveSheet(kind) {
-    const cats = S.snap.me.cats;
+    const cats = meView().cats;
     const T = { expense: 'صرفت', withdraw: 'سحبت من الدرج', reserve_in: 'حطيت بالاحتياطي', reserve_out: 'سحبت من الاحتياطي' };
     openSheet(T[kind], `
       ${moneyField('amt', 'المبلغ')}
@@ -1327,15 +1398,17 @@
       sb.querySelector('#ok').onclick = () => {
         const amount = mval(sb, 'amt'); if (!amount) return toast('اكتب المبلغ', true);
         const notes = val(sb, 'no'); const method = mth() || 'cash';
-        if (kind === 'expense') sendOp('me:move', { kind, amount, category: cat, notes, method }, `مصروف شخصي: ${cat} ${fmt(amount)}`);
-        else if (kind === 'withdraw') sendOp('me:move', { kind, amount, from_box: true, notes }, `سحب من الدرج ${fmt(amount)}`);
-        else sendOp('me:move', { kind, amount, notes, method }, `${T[kind]} ${fmt(amount)}`);
+        const day = todayStr();
+        if (kind === 'expense') sendOp('me:move', { kind, amount, category: cat, notes, method, day }, `مصروف شخصي: ${cat} ${fmt(amount)}`);
+        else if (kind === 'withdraw') sendOp('me:move', { kind, amount, from_box: true, notes, day }, `سحب من الدرج ${fmt(amount)}`);
+        else sendOp('me:move', { kind, amount, notes, method, day }, `${T[kind]} ${fmt(amount)}`);
       };
     });
   }
   // تعديل أو حذف أي حركة
   function meEditSheet(id) {
-    const m = S.snap.me; const x = m.moves.find((y) => String(y.id) === String(id)); if (!x) return;
+    const m = meView(); const x = m.moves.find((y) => String(y.id) === String(id)); if (!x) return;
+    if (x.pending) return toast('هالحركة بعدها تتزامن ويا الحاسبة — عدّلها بعد ما تتطبّق');
     let cat = x.category;
     openSheet('تعديل الحركة', `
       ${moneyField('amt', 'المبلغ', x.amount)}
@@ -1354,7 +1427,8 @@
     });
   }
   function meAdjSheet(id) {
-    const x = S.snap.me.adjusts.find((y) => String(y.id) === String(id)); if (!x) return;
+    const x = meView().adjusts.find((y) => String(y.id) === String(id)); if (!x) return;
+    if (x.pending) return toast('هالتسوية بعدها تتزامن ويا الحاسبة');
     openSheet('تسوية جيبك', `<div class="card"><div class="me-row"><div class="h"><b>${x.amount > 0 ? 'جيبك كان أكثر' : 'جيبك كان أقل'}</b><span>${fmt(Math.abs(x.amount))}</span></div></div>
       <div class="me-row"><div class="h"><b>السبب</b><span>${esc(x.reason || '')}</span></div></div><div class="me-row"><div class="h"><b>اليوم</b><span>${x.day}</span></div></div></div>
       <button class="btn btn-ghost btn-block red" id="del">حذف التسوية</button>`, (sb) => {
@@ -1363,7 +1437,7 @@
   }
   // شكد وصل جيبك من جرد يوم
   function meDaySheet(day) {
-    const x = S.snap.me.days.find((y) => y.day === day); if (!x) return;
+    const x = meView().days.find((y) => y.day === day); if (!x) return;
     openSheet(`جرد ${day}`, `<div class="foot-note" style="text-align:right">التلقائي: كاش ${fmt(x.cash)}${x.card ? ` + بطاقات ${fmt(x.card)}` : ''} = ${fmt(x.auto)}</div>
       ${moneyField('amt', 'وصل جيبك من هالجرد', x.amount)}
       <div class="foot-note" style="text-align:right">إذا خليت شي بالمكتب نزّل الرقم. التعديل يمس الكاش، والبطاقات تبقى.</div>
@@ -1375,7 +1449,7 @@
   }
   // «عدّيت جيبي»: الفرق ويا النظام ينسجل تسوية
   function meCountSheet() {
-    const b = S.snap.me.bal; let mth = 'cash';
+    const b = meView().bal; let mth = 'cash';
     openSheet('عدّيت جيبي', `${seg('mth', [['cash', '💵 الكاش'], ['card', '💳 البطاقات']], 'cash')}
       <div style="height:10px"></div>${moneyField('amt', 'اللي عندك فعلاً هسه', b.cash)}
       <div class="card" id="cmp"></div>
@@ -1401,7 +1475,8 @@
     });
   }
   function meDebtSheet(id) {
-    const d = id ? S.snap.me.debts.find((y) => String(y.id) === String(id)) : null;
+    const d = id ? meView().debts.find((y) => String(y.id) === String(id)) : null;
+    if (d?.pending && String(d.id).startsWith('p')) return toast('هالدين بعده يتزامن ويا الحاسبة');
     openSheet(d ? d.name : 'دين جديد', `${d && d.remaining ? `${moneyField('pay', `سدّدت قسط (الباقي ${fmt(d.remaining)})`, Math.min(d.monthly || 0, d.remaining))}${meMethod()}<button class="btn btn-gold btn-block" id="pay">${icon('check', 18)} سجّل القسط</button><h2 class="sec" style="margin:12px 4px 0">تعديل الدين</h2>` : ''}
       <div class="field"><label>اسم الدين</label><input class="input" name="nm" value="${esc(d?.name || '')}"></div>
       <div class="grid2">${moneyField('tot', 'المبلغ الكلي', d?.total || 0)}${moneyField('mon', 'القسط الشهري', d?.monthly || 0)}</div>
@@ -1409,13 +1484,13 @@
       ${d ? '<button class="btn btn-ghost btn-block red" id="del" style="margin-top:8px">حذف الدين وأقساطه</button>' : ''}`, (sb) => {
       const mth = bindSeg(sb, 'mth');
       const q = (s, f) => { const el = sb.querySelector(s); if (el) el.onclick = f; };
-      q('#pay', () => { const a = mval(sb, 'pay'); if (!a) return toast('اكتب المبلغ', true); sendOp('me:move', { kind: 'debt_pay', debt_id: d.id, amount: a, method: mth() || 'cash' }, `قسط ${d.name} ${fmt(a)}`); });
+      q('#pay', () => { const a = mval(sb, 'pay'); if (!a) return toast('اكتب المبلغ', true); sendOp('me:move', { kind: 'debt_pay', debt_id: d.id, amount: a, method: mth() || 'cash', day: todayStr() }, `قسط ${d.name} ${fmt(a)}`); });
       q('#ok', () => { const name = val(sb, 'nm'); const total = mval(sb, 'tot'); if (!name || !total) return toast('اكتب الاسم والمبلغ', true); sendOp('me:debtSave', { id: d?.id, name, total, monthly: mval(sb, 'mon') || 0, notes: d?.notes || '' }, `دين: ${name} ${fmt(total)}`); });
       q('#del', () => { if (confirm('حذف الدين وكل أقساطه؟')) sendOp('me:debtDelete', { id: d.id }, `حذف دين ${d.name}`); });
     });
   }
   function meBudgetSheet() {
-    const m = S.snap.me; const bud = m.cfg.budgets || {};
+    const m = meView(); const bud = m.cfg.budgets || {};
     openSheet('الميزانية والرمز', `<div class="foot-note" style="text-align:right">شكد تريد تصرف بالشهر على كل قسم (0 = بدون حد)</div>
       ${m.cats.map((c, i) => moneyField(`b${i}`, c, bud[c] || 0)).join('')}
       <div class="field"><label>رمز سري جديد (اختياري، 4–8 أرقام)</label><input class="input" name="pin" type="password" inputmode="numeric"></div>
