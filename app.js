@@ -1285,6 +1285,12 @@
         m.debts = m.debts.filter((y) => String(y.id) !== String(p.id));
       } else if (o.type === 'me:cfgSave' && p.budgets) m.cfg.budgets = p.budgets;
     }
+    // مصاريف مكتب من جيبك (من «صرفت ← للمكتب» أو صفحة المصاريف) ما وصلت الحاسبة بعد
+    for (const o of queue().filter((q) => q.type === 'expenses:create' && q.payload && !q.payload.from_box)) {
+      const p = o.payload; n += 1;
+      m.bal.cash -= p.amount; m.bal.total -= p.amount;
+      if (inMonth(p.expense_date)) { m.officePaid += p.amount; m.moves.unshift({ id: `p${o.id}`, pending: true, kind: 'office', amount: p.amount, category: `للمكتب: ${p.category}`, notes: p.notes, day: p.expense_date }); }
+    }
     m.left = m.withdraw + m.external - (m.officePaid || 0) - m.expense - m.debtPay - m.saved + (m.adjust || 0);
     m.debtLeft = m.debts.reduce((a, d) => a + d.remaining, 0);
     m.pendingN = n;
@@ -1385,20 +1391,35 @@
   function meMoveSheet(kind) {
     const cats = meView().cats;
     const T = { expense: 'صرفت', withdraw: 'سحبت من الدرج', reserve_in: 'حطيت بالاحتياطي', reserve_out: 'سحبت من الاحتياطي' };
+    const ocats = S.snap.categories?.length ? S.snap.categories : ['إيجار', 'رواتب', 'كهرباء', 'إنترنت', 'قرطاسية', 'ضيافة', 'نقل'];
     openSheet(T[kind], `
       ${moneyField('amt', 'المبلغ')}
-      ${kind === 'expense' ? meCats(cats, cats[0]) : ''}
+      ${kind === 'expense' ? `<div class="field"><label>لمنو؟</label>${seg('who', [['me', 'إلي (شخصي)'], ['office', '🏢 للمكتب']], 'me')}</div>
+        <div id="mepart">${meCats(cats, cats[0])}</div>
+        <div id="ofpart" style="display:none"><div class="field"><label>بند المكتب</label><input class="input" name="ocat" placeholder="مثال: كهرباء"></div>
+          <div class="chips wrap">${ocats.map((c) => `<button type="button" data-ocat="${esc(c)}">${esc(c)}</button>`).join('')}</div>
+          <div class="foot-note" style="text-align:right">ينحسب مصروف مكتب (ينزل من ربح المكتب) ومدفوع من جيبك. الدرج ما يتغير.</div></div>` : ''}
       ${kind === 'withdraw' ? '<div class="foot-note">سحب من الدرج بنص اليوم. الجرد نفسه ينحسب لجيبك وحده.</div>' : meMethod()}
       <div class="field"><label>ملاحظة (اختياري)</label><input class="input" name="no"></div>
       <button class="btn btn-gold btn-block" id="ok">${icon('check', 18)} حفظ</button>`, (sb) => {
-      let cat = cats[0];
+      let cat = cats[0]; let who = 'me';
       if (kind === 'expense') bindCats(sb, cats[0], (v) => { cat = v; });
       const mth = bindSeg(sb, 'mth');
+      bindSeg(sb, 'who', (v) => {
+        who = v; sb.querySelector('#mepart').style.display = v === 'me' ? '' : 'none'; sb.querySelector('#ofpart').style.display = v === 'office' ? '' : 'none';
+        const mf = sb.querySelector('[data-seg="mth"]')?.closest('.field'); if (mf) mf.style.display = v === 'office' ? 'none' : '';
+      });
+      sb.querySelectorAll('[data-ocat]').forEach((b) => { b.onclick = () => { sb.querySelector('[name="ocat"]').value = b.dataset.ocat; sb.querySelectorAll('[data-ocat]').forEach((y) => y.classList.toggle('on', y === b)); }; });
       setTimeout(() => sb.querySelector('[name=amt]').focus(), 300);
       sb.querySelector('#ok').onclick = () => {
         const amount = mval(sb, 'amt'); if (!amount) return toast('اكتب المبلغ', true);
         const notes = val(sb, 'no'); const method = mth() || 'cash';
         const day = todayStr();
+        if (kind === 'expense' && who === 'office') {
+          const category = val(sb, 'ocat'); if (!category) return toast('اختار بند المكتب', true);
+          sendOp('expenses:create', { category, amount, expense_date: day, notes, from_box: false }, `مصروف مكتب من جيبي: ${category} ${fmt(amount)}`);
+          setTimeout(meSheet, 320); return;
+        }
         if (kind === 'expense') sendOp('me:move', { kind, amount, category: cat, notes, method, day }, `مصروف شخصي: ${cat} ${fmt(amount)}`);
         else if (kind === 'withdraw') sendOp('me:move', { kind, amount, from_box: true, notes, day }, `سحب من الدرج ${fmt(amount)}`);
         else sendOp('me:move', { kind, amount, notes, method, day }, `${T[kind]} ${fmt(amount)}`);
