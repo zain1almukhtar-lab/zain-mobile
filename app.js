@@ -1274,7 +1274,7 @@
       } else if (o.type === 'me:adjust') {
         const mth = MK(p.method); const diff = (p.counted || 0) - m.bal[mth]; if (!diff) continue;
         m.bal[mth] += diff; m.bal.total += diff; m.adjust = (m.adjust || 0) + diff;
-        m.adjusts.unshift({ id: `p${o.id}`, pending: true, amount: diff, method: mth, reason: ({ last: 'باقي من الشهر الفات', client: 'زبون انطاني وما سجلته', spent: 'صرفت وما سجلته', office: 'دفعت للمكتب', moved: 'انتقلت بين الكاش والكي والـPOS' })[p.reason] || 'ما أعرف', day: todayStr() });
+        m.adjusts.unshift({ id: `p${o.id}`, pending: true, amount: diff, method: mth, reason: ({ last: 'باقي من الشهر الفات', client: 'زبون انطاني وما سجلته', spent: 'صرفت وما سجلته', office: 'دفعت للمكتب', moved: 'انتقلت بين الكاش والكي والـPOS' })[p.reason] || 'ما أعرف', day: p.day || todayStr() });
       } else if (o.type === 'me:adjustDelete') {
         const i = m.adjusts.findIndex((y) => String(y.id) === String(p.id)); if (i < 0) continue;
         const a = m.adjusts[i]; m.bal[MK(a.method)] -= a.amount; m.bal.total -= a.amount; m.adjust -= a.amount; m.adjusts.splice(i, 1);
@@ -1522,11 +1522,11 @@
         const r = why();
         if (r === 'moved') {
           const d = c - b[mth];
-          sendOp('me:adjust', { counted: c, method: mth, reason: 'moved' }, `نقل ${fmt(Math.abs(d))} بين ${MNM[mth]} و${MNM[to]}`);
-          sendOp('me:adjust', { counted: b[to] - d, method: to, reason: 'moved' }, `نقل ${fmt(Math.abs(d))} بين ${MNM[mth]} و${MNM[to]}`);
+          sendOp('me:adjust', { counted: c, method: mth, reason: 'moved', day: todayStr() }, `نقل ${fmt(Math.abs(d))} بين ${MNM[mth]} و${MNM[to]}`);
+          sendOp('me:adjust', { counted: b[to] - d, method: to, reason: 'moved', day: todayStr() }, `نقل ${fmt(Math.abs(d))} بين ${MNM[mth]} و${MNM[to]}`);
           return;
         }
-        sendOp('me:adjust', { counted: c, method: mth, reason: r }, `عدّيت جيبي (${MNM[mth]}): ${fmt(c)}`);
+        sendOp('me:adjust', { counted: c, method: mth, reason: r, day: todayStr() }, `عدّيت جيبي (${MNM[mth]}): ${fmt(c)}`);
       };
     });
   }
@@ -2149,6 +2149,41 @@
       }).join('')}</div>
       <div class="foot-note">اضغط على أي يوم لتفاصيله · الفواتير متوفرة لآخر ${sn.invoiceDays || 90} يوماً</div>`;
   }
+  // ═════════════ التقرير اليومي (من الحاسبة: dayReports) ═════════════
+  const DC = { cash: 'كاش', qi_card: 'كي', pos: 'POS' };
+  function dayRepHtml(R) {
+    const row = (t, sub, v, c = '') => `<div class="me-row"><div class="h"><b>${t}${sub ? `<br><small class="muted" style="font-weight:400">${sub}</small>` : ''}</b><span><b class="${c}">${v}</b></span></div></div>`;
+    const k = R.closing; const P = R.pocket;
+    const gotSub = Object.entries(R.got).filter(([, v]) => v).map(([m, v]) => `${DC[m]} ${fmt(v)}`).join(' · ');
+    const cats = P ? Object.entries(P.byCat).sort((a, b) => b[1] - a[1]).map(([c, v]) => `${esc(c)} ${fmt(v)}`).join(' · ') : '';
+    return `<div class="row" style="justify-content:space-between;margin-bottom:6px"><button class="btn btn-ghost btn-sm press" data-dn="-1">${icon('chevR', 16)} اليوم القبله</button><button class="btn btn-ghost btn-sm press" data-dn="1">اليوم البعده ${icon('chevL', 16)}</button></div>
+      <h2 class="sec" style="margin:0 4px">المكتب</h2>
+      <div class="card">${row('الفواتير', `${R.invoices} ${R.invoices === 1 ? 'فاتورة' : 'فواتير'}`, fmt(R.sales))}
+        ${row('المستلم كله', gotSub, fmt(R.received), 'green')}
+        ${R.oldDebts ? row('منها تسديد ديون قديمة', '', fmt(R.oldDebts)) : ''}
+        ${R.newDebt ? row('ديون جديدة', '', fmt(R.newDebt), 'red') : ''}
+        ${R.expenses ? row('مصاريف المكتب', R.expBox ? `من الصندوق ${fmt(R.expBox)}` : '', `−${fmt(R.expenses)}`, 'red') : ''}
+        ${row('الجرد', k ? (k.difference ? `الكاش ${k.difference > 0 ? 'زيادة' : 'نقص'} ${fmt(Math.abs(k.difference))}${k.reason ? ` · ${esc(k.reason)}` : ''}` : 'مطابق') : '', k ? '✓ انجرد' : 'ما انجرد', k ? 'gold' : 'red')}</div>
+      ${P ? `<h2 class="sec" style="margin:0 4px">جيبك</h2><div class="card">
+        ${P.fromClose ? row('وصل جيبك من الجرد', [P.cash && `كاش ${fmt(P.cash)}`, P.qi && `كي ${fmt(P.qi)}`, P.pos && `POS ${fmt(P.pos)}`].filter(Boolean).join(' · '), `+${fmt(P.fromClose)}`, 'green') : ''}
+        ${P.withdraw ? row('سحب من الدرج', '', `+${fmt(P.withdraw)}`, 'green') : ''}
+        ${P.spent ? row('صرفت', cats, `−${fmt(P.spent)}`, 'red') : ''}
+        ${P.officePaid ? row('مصاريف مكتب من جيبك', '', `−${fmt(P.officePaid)}`, 'red') : ''}
+        ${P.debtPay ? row('أقساط ديون', '', `−${fmt(P.debtPay)}`, 'red') : ''}
+        ${P.saved ? row(P.saved > 0 ? 'حطيت بالاحتياطي' : 'سحبت من الاحتياطي', '', `${P.saved > 0 ? '−' : '+'}${fmt(Math.abs(P.saved))}`) : ''}
+        ${P.adjust ? row('تسوية جيبك', '', `${P.adjust > 0 ? '+' : '−'}${fmt(Math.abs(P.adjust))}`) : ''}
+        ${row('صافي اليوم بجيبك', '', `${P.net >= 0 ? '+' : '−'}${fmt(Math.abs(P.net))}`)}</div>` : ''}
+      <button class="btn btn-gold btn-block" id="dwa" style="margin-bottom:10px">${icon('chat', 17)} واتساب لنفسي</button>`;
+  }
+  function dayRepText(R) {
+    const P = R.pocket; const k = R.closing;
+    return [`📊 تقرير ${R.day}`, '— المكتب —', `الفواتير: ${R.invoices} بـ ${fmt(R.sales)}`,
+      `المستلم: ${fmt(R.received)} (${Object.entries(R.got).filter(([, v]) => v).map(([m, v]) => `${DC[m]} ${fmt(v)}`).join('، ')})`,
+      R.oldDebts && `منها تسديد ديون قديمة: ${fmt(R.oldDebts)}`, R.newDebt && `ديون جديدة: ${fmt(R.newDebt)}`, R.expenses && `مصاريف المكتب: ${fmt(R.expenses)}`,
+      `الجرد: ${k ? (k.difference ? `الكاش ${k.difference > 0 ? 'زيادة' : 'نقص'} ${fmt(Math.abs(k.difference))}` : 'مطابق ✓') : 'ما انجرد'}`,
+      P && '— جيبي —', P && P.fromClose && `وصل من الجرد: ${fmt(P.fromClose)}`, P && P.spent && `صرفت: ${fmt(P.spent)} (${Object.entries(P.byCat).map(([c, v]) => `${c} ${fmt(v)}`).join('، ')})`,
+      P && P.officePaid && `مصاريف مكتب من جيبي: ${fmt(P.officePaid)}`, P && `صافي اليوم: ${P.net >= 0 ? '+' : '−'}${fmt(Math.abs(P.net))}`].filter(Boolean).join('\n');
+  }
   function daySheet(day) {
     const sn = S.snap;
     const r = dayIncome(day);
@@ -2158,15 +2193,20 @@
     const pays = invs.flatMap((x) => (x.payments || []).filter((p) => p.created_at.slice(0, 10) === day).map((p) => ({ ...p, receipt_no: x.receipt_no })));
     const oldInv = day < addDays(todayStr(), -(sn.invoiceDays || 90));
     const [, mm, dd] = day.split('-');
+    const R = sn.dayReports?.[day] || null;
     openSheet(`${WEEK[new Date(`${day}T12:00:00`).getDay()]} ${Number(dd)} ${MONTHS[Number(mm) - 1]}`, `
-      <div class="card hero" style="margin:0"><div class="lbl">دخل اليوم</div><div class="big"><span class="num">${fmt(r.total)}</span><small>د.ع</small></div>
-        <div class="split"><div><span>كاش</span><b class="num">${fmt(r.cash)}</b></div><div><span>كي كارد</span><b class="num">${fmt(r.qi_card)}</b></div>${r.pos ? `<div><span>POS</span><b class="num">${fmt(r.pos)}</b></div>` : ''}${r.balance ? `<div><span>من الرصيد</span><b class="num">${fmt(r.balance)}</b></div>` : ''}</div></div>
+      ${R ? dayRepHtml(R) : `      <div class="card hero" style="margin:0"><div class="lbl">دخل اليوم</div><div class="big"><span class="num">${fmt(r.total)}</span><small>د.ع</small></div>
+        <div class="split"><div><span>كاش</span><b class="num">${fmt(r.cash)}</b></div><div><span>كي كارد</span><b class="num">${fmt(r.qi_card)}</b></div>${r.pos ? `<div><span>POS</span><b class="num">${fmt(r.pos)}</b></div>` : ''}${r.balance ? `<div><span>من الرصيد</span><b class="num">${fmt(r.balance)}</b></div>` : ''}</div></div>`}
       ${close ? `<div class="card"><div class="kv"><span>جرد الصندوق</span><b>${esc(close.full_name)}</b></div><div class="kv"><span>الكاش: المفروض / المعدود</span><b class="num">${fmt(close.expected_cash)} / ${fmt(close.counted_cash)}</b></div>${close.difference ? `<div class="kv"><span>فرق الكاش</span><b class="num ${close.difference < 0 ? 'red' : 'green'}">${close.difference > 0 ? '+' : ''}${fmt(close.difference)}</b></div>` : ''}${close.counted_qi != null ? `<div class="kv"><span>الكي كارد: المسجّل / الجهاز</span><b class="num">${fmt(close.expected_qi)} / ${fmt(close.counted_qi)}</b></div>` : ''}${close.notes ? `<div class="kv"><span>السبب</span><span>${esc(close.notes)}</span></div>` : ''}</div>` : ''}
       ${oldInv ? `<div class="note">تفاصيل الفواتير متوفرة لآخر ${sn.invoiceDays || 90} يوماً — الأرقام أعلاه للدخل الكامل لهذا اليوم</div>` : `
       <h2 class="sec" style="margin:0 4px">فواتير اليوم (${invs.filter((x) => !x.is_void).length})</h2>
       <div class="card flush list">${invs.length ? invs.map((x) => `<button class="item noic" data-open="inv:${x.id}"><div class="m"><b>${esc(x.company_name || x.client_name)}${x.is_void ? ' <span class="chip red">ملغاة</span>' : ''}</b><span>${esc(x.receipt_no)} · ${esc(x.service_name || '')} · ${esc(x.by_name)}</span></div><div class="e"><b class="num">${fmt(x.total_amount)}</b>${x.total_amount > x.paid_amount && !x.is_void ? `<span class="chip red">متبقي ${fmt(x.total_amount - x.paid_amount)}</span>` : `<span class="chip gray">${METHOD[x.method] || ''}</span>`}</div></button>`).join('') : '<div class="empty">لا توجد فواتير</div>'}</div>
       ${pays.filter((p) => p.kind !== 'initial').length ? `<h2 class="sec" style="margin:0 4px">تسديدات ديون بهذا اليوم</h2><div class="card flush list">${pays.filter((p) => p.kind !== 'initial').map((p) => `<div class="item noic"><div class="m"><b>${esc(p.receipt_no)}</b><span>${METHOD[p.method] || ''} · ${esc(p.by_name)}</span></div><div class="e"><b class="green num">${fmt(p.amount)}</b></div></div>`).join('')}</div>` : ''}`}
-      ${exps.length ? `<h2 class="sec" style="margin:0 4px">مصاريف اليوم</h2><div class="card flush list">${exps.map((e) => `<div class="item noic"><div class="m"><b>${esc(e.category)}${e.from_box ? ' <span class="chip gray">من الصندوق</span>' : ''}</b><span>${esc(e.notes || '')}</span></div><div class="e"><b class="red num">−${fmt(e.amount)}</b></div></div>`).join('')}</div>` : ''}`, (sb) => { bindRows(sb); });
+      ${exps.length ? `<h2 class="sec" style="margin:0 4px">مصاريف اليوم</h2><div class="card flush list">${exps.map((e) => `<div class="item noic"><div class="m"><b>${esc(e.category)}${e.from_box ? ' <span class="chip gray">من الصندوق</span>' : ''}</b><span>${esc(e.notes || '')}</span></div><div class="e"><b class="red num">−${fmt(e.amount)}</b></div></div>`).join('')}</div>` : ''}`, (sb) => {
+      bindRows(sb);
+      sb.querySelectorAll('[data-dn]').forEach((x) => { x.onclick = () => { const n = addDays(day, Number(x.dataset.dn)); if (n > todayStr()) return toast('هذا اليوم بعده ما صار'); daySheet(n); }; });
+      sb.querySelector('#dwa')?.addEventListener('click', () => window.open(`https://wa.me/?text=${encodeURIComponent(dayRepText(R))}`, '_blank'));
+    });
   }
 
   function finExpenses() {
