@@ -679,7 +679,7 @@
     const r = (k, i, c, t, sub = '') => `<button class="item" data-more="${k}"><div class="av" style="background:${c}22;color:${c}">${icon(i, 18)}</div><div class="m"><b>${t}</b>${sub ? `<span>${sub}</span>` : ''}</div><div class="e">${icon('chevL', 16)}</div></button>`;
     return `${title('المزيد', `${esc(S.user?.full_name || '')} · المدير`)}${statusBars()}
       <h2 class="sec">إلك بس</h2><div class="card flush">
-        ${L ? r('dep', 'hand', '#e3c37b', 'حطيت فلوس من عندي', L.owed ? `المكتب مدين إلك ${fmt(L.owed)}` : 'إيداع بالصندوق') : ''}</div>
+        ${L ? r('dep', 'hand', '#e3c37b', 'حطيت فلوس من عندي', L.owed && !pendingOf(['owner:clear']).length ? `المكتب مدين إلك ${fmt(L.owed)}` : 'إيداع بالصندوق') : ''}</div>
       ${L ? `<h2 class="sec">الموظفين</h2><div class="card flush">
         ${r('staff', 'users', '#6e98f5', 'الموظفون والصلاحيات', `${(sn.staff || []).filter((u) => u.role !== 'admin').length} موظف`)}
         ${r('sal', 'cash', '#2fc28c', 'صرف الرواتب', L.dueToday ? `اليوم ${fmt(L.dueToday.total)}` : '')}
@@ -1391,7 +1391,7 @@
         ${m.officePaid ? `<div><span>مصاريف مكتب من جيبك</span><b class="red">${fmt(m.officePaid)}</b></div>` : ''}${m.debtPay ? `<div><span>أقساط ديون</span><b>${fmt(m.debtPay)}</b></div>` : ''}</div></div>
       <div class="grid3" style="margin-bottom:10px"><button class="pri" id="ex">${icon('plus', 20)}صرفت</button><button id="wd">${icon('wallet', 20)}سحب</button><button id="cnt">${icon('cash', 20)}عدّيت جيبي</button></div>
       ${pendingRows(['owner:back'])}
-      ${m.officeOwes ? `<button class="card item noic press" data-ofc="owes" style="width:100%;margin-bottom:10px"><div class="m"><b>المكتب مدين إلك</b><span>إكمال رواتب وإيداعات من جيبك — اضغط للاسترجاع</span></div><div class="e"><b class="gold num">${fmt(m.officeOwes)}</b></div></button>` : ''}
+      ${m.officeOwes && !pendingOf(['owner:clear']).length ? `<button class="card item noic press" data-ofc="owes" style="width:100%;margin-bottom:10px"><div class="m"><b>المكتب مدين إلك</b><span>إكمال رواتب وإيداعات من جيبك — اضغط للاسترجاع</span></div><div class="e"><b class="gold num">${fmt(m.officeOwes)}</b></div></button>` : ''}
       <div class="seg scroll" data-seg="mtab" style="margin-bottom:10px">${TABS.map(([v, l]) => `<button type="button" data-v="${v}" class="${v === tab ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div id="mp">${panel[tab]()}</div>
       <div class="kpis">
@@ -1666,13 +1666,16 @@
     });
   }
   function owesSheet() {
-    const L = S.snap.sal; const o = L?.owed || 0;
+    const L = S.snap.sal; const o = pendingOf(['owner:clear']).length ? 0 : L?.owed || 0;
     if (!o) return toast('المكتب ما مدين إلك بشي');
     openSheet('المكتب مدين إلك', `
       <div class="card hero"><div class="lbl">اللي حطيته من جيبك وما رجعلك</div><div class="big">${fmt(o)}<small>د.ع</small></div></div>
       <div class="card flush">${(L.moves || []).slice(0, 12).map((x) => `<div class="item noic"><div class="m"><b>${x.kind === 'back' ? 'استرجعت من الصندوق' : x.kind === 'paid' ? `إكمال راتب ${esc(x.employee || x.notes || '')}` : `إيداع — ${esc(x.reason || '')}`}</b><span>${x.day}${!x.owed && x.kind !== 'back' ? ' · هدية' : ''}</span></div><div class="e"><b class="num ${x.kind === 'back' ? 'green' : 'gold'}">${x.kind === 'back' ? '−' : ''}${fmt(x.amount)}</b></div></div>`).join('')}</div>
       ${moneyField('amt', 'أسترجع من الصندوق', Math.min(o, Math.max(0, L.box || 0)))}
-      <button class="btn btn-gold btn-block" id="ok">${icon('undo', 18)} استرجاع من الصندوق</button>`, (sb) => {
+      <button class="btn btn-gold btn-block" id="ok">${icon('undo', 18)} استرجاع من الصندوق</button>
+      <button class="btn btn-ghost btn-block" id="clr" style="margin-top:8px">صفّرها — ما أريد أرجعها</button>
+      <div class="foot-note">فلوس المكتب وجيبك وحدة: اللي دفعته من جيبك للمكتب ينحسب أصلاً بـ«جيبي».</div>`, (sb) => {
+      sb.querySelector('#clr').onclick = () => { if (confirm(`تصفير ${fmt(o)}؟ ما راح ترجعها من الصندوق، والرواتب تبقى مثل ما هي.`)) sendOp('owner:clear', {}, `تصفير «المكتب مدين إلك» ${fmt(o)}`); };
       sb.querySelector('#ok').onclick = () => {
         const amount = mval(sb, 'amt'); if (!amount) return toast('اكتب المبلغ', true);
         if (amount > o) return toast(`المكتب مدين إلك ${fmt(o)} بس`, true);
