@@ -475,7 +475,7 @@ h2.sec { font-weight: 400; } h2.sec .more { color: var(--ink-2); font-weight: 60
 .splash img { border-radius: 20px; }
 
 /* ترتيب «أ»: أربع خانات بدون زر عائم */
-.tabs .in { grid-template-columns: repeat(4, 1fr); }
+.tabs .in { grid-template-columns: repeat(5, 1fr); }
 .tabs button { font-weight: 400; font-size: 11.5px; }
 .tabs button.on { color: var(--ink); font-weight: 700; }
 .sale-inl { display: flex; flex-direction: column; gap: 12px; }

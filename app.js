@@ -61,7 +61,10 @@
     phone: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>',
     bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
     lock: '<rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
-    plus: '<path d="M12 5v14M5 12h14"/>', x: '<path d="M18 6 6 18M6 6l12 12"/>', check: '<path d="M20 6 9 17l-5-5"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+    menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+    calc: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 12h.01M12 12h.01M16 12h.01M8 16h.01M12 16h.01M16 16h.01"/>', x: '<path d="M18 6 6 18M6 6l12 12"/>', check: '<path d="M20 6 9 17l-5-5"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     up: '<path d="M7 17 17 7M8 7h9v9"/>', cash: '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/>',
     task: '<rect x="4" y="4" width="16" height="17" rx="2"/><path d="M8 2v4M16 2v4M8 12l3 3 5-5"/>',
@@ -165,7 +168,7 @@
   // ═════════════ الحالة ═════════════
   const S = {
     snap: null, offline: false, loading: false, error: null, user: null,
-    tab: 'sale', fin: 'home', oseg: 'txns', txf: 'open', gq: '', month: null, expMonth: null, year: null,
+    tab: 'today', fin: 'cash', oseg: 'txns', txf: 'open', gq: '', month: null, expMonth: null, year: null,
     invDay: null, q: '', cq: '',
   };
 
@@ -394,7 +397,8 @@
 
   // ═════════════ الهيكل ═════════════
   // ترتيب «أ»: البيع، المكتب، المال، المزيد. قائمة «شنو تريد تسوي» صارت زر + بالشريط العلوي، وملخص اليوم أول قسم بالمال.
-  const TABS = [['sale', 'البيع', 'receipt'], ['office', 'المكتب', 'building'], ['money', 'المال', 'wallet'], ['more', 'المزيد', 'grid']];
+  // اليوم أول شاشة، وجيبي تبويب لحاله، والبيع من زر + بالنص. المزيد صار زر ☰ فوك
+  const TABS = [['today', 'اليوم', 'sun'], ['office', 'المكتب', 'building'], ['add'], ['money', 'المال', 'chart'], ['me', 'جيبي', 'wallet']];
 
   function viewShell() {
     const sn = S.snap;
@@ -406,10 +410,9 @@
       <header class="top"><div class="top-row">
         <img src="${sn.office.logo ? esc(sn.office.logo) : 'icons/icon-192.png'}" alt="">
         <div class="t"><b>${esc(sn.office.name || 'مكتب زين المختار')}</b><span class="sync" id="sync"></span></div>
-        <button class="icon-btn press" id="ad" aria-label="إضافة">${icon('plus', 20)}</button>
+        <button class="icon-btn press" id="mr" aria-label="المزيد">${icon('menu', 19)}</button>
         <button class="icon-btn press" id="eye" aria-label="إخفاء الأرقام">${icon(LS.get('zm-hide') ? 'eyeOff' : 'eye', 19)}</button>
         <button class="icon-btn press" id="nb" aria-label="الإشعارات">${icon('bell', 19)}</button>
-        <button class="icon-btn press" id="rf" aria-label="تحديث">${icon('refresh', 19)}</button>
       </div></header>
       <main id="main"></main>
       <nav class="tabs"><div class="in">
@@ -417,9 +420,10 @@
           ? `<button data-tab="add" aria-label="إضافة"><span class="fab">${icon('plus', 26)}</span></button>`
           : `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}">${icon(i, 23)}<span>${l}</span></button>`)).join('')}
       </div></nav>`;
-    $app.querySelector('#rf').onclick = () => { refresh(); flushQueue(); };
+    // التحديث: اضغط على سطر المزامنة (والتطبيق يتحدث وحده كل 45 ثانية)
+    $app.querySelector('#sync').onclick = () => { refresh(); flushQueue(); };
+    $app.querySelector('#mr').onclick = () => { S.tab = 'more'; render(); window.scrollTo(0, 0); };
     $app.querySelector('#nb').onclick = () => notifSheet();
-    $app.querySelector('#ad').onclick = () => addMenu();
     // إخفاء الأرقام (إذا أحد جنبك يشوف الشاشة)
     $app.querySelector('#eye').onclick = () => { const h = !LS.get('zm-hide'); LS.set('zm-hide', h); document.body.classList.toggle('hid', h); $app.querySelector('#eye').innerHTML = icon(h ? 'eyeOff' : 'eye', 19); };
     document.body.classList.toggle('hid', !!LS.get('zm-hide'));
@@ -434,19 +438,22 @@
   }
 
   function paintTop() {
-    const s = $app.querySelector('#sync'); const rf = $app.querySelector('#rf');
+    const s = $app.querySelector('#sync');
     if (!s || !S.snap) return;
     const q = queue();
     s.className = `sync ${S.offline ? 'off' : ''}`;
     s.innerHTML = `<i></i>${S.offline ? 'غير متصل · ' : ''}مزامنة ${ago(S.snap.at)}${q.length ? ` · ${q.length} بالانتظار` : ''}`;
-    rf.classList.toggle('spin', S.loading);
+    s.classList.toggle('loading', !!S.loading);
   }
 
   function paintMain() {
     const main = $app.querySelector('#main');
     if (!main) return;
-    main.innerHTML = ({ sale: tabSale, office: tabOffice, money: tabMoney, more: tabMore })[S.tab]();
+    main.innerHTML = ({ today: () => tabToday(), sale: tabSale, office: tabOffice, money: tabMoney, more: tabMore, me: tabMe })[S.tab]();
     if (S.tab === 'sale') bindSale(main);
+    if (S.tab === 'me') bindMe(main);
+    main.querySelectorAll('[data-tabgo]').forEach((el) => { el.onclick = () => { S.tab = el.dataset.tabgo; render(); window.scrollTo(0, 0); }; });
+    main.querySelectorAll('[data-fin]').forEach((el) => { el.onclick = () => { S.fin = el.dataset.fin; paintMain(); window.scrollTo(0, 0); }; });
     mountEmbeds(main);
     main.querySelectorAll('[data-act]').forEach((el) => { el.onclick = (e) => { e.stopPropagation(); act(el.dataset.act, el.dataset.v, el); }; });
     const q = main.querySelector('#q');
@@ -631,6 +638,7 @@
         ${emps.length ? emps.map((e) => `<div class="item noic"><div class="m"><b>${esc(e.full_name)}</b><span>${e.today.count} فاتورة · كاش ${fmt(e.today.cash)} · كي ${fmt(e.today.qi)}</span></div><div class="e"><b class="num">${fmt(e.today.total)}</b></div></div>`).join('') : '<div class="item noic"><div class="m"><b>ما انقطعت فواتير اليوم بعد</b></div></div>'}
         ${last.map(auditRow).join('')}
       </div>
+      ${embed || !sn.me ? '' : (() => { const v = meView(); return `<h2 class="sec">جيبك</h2><button class="card item noic press" data-tabgo="me" style="width:100%"><div class="m"><b>اللي بقى إلك</b><span>كاش ${fmt(v.bal.cash)} · بطاقات ${fmt(v.bal.card)}</span></div><div class="e"><b class="gold num">${fmt(v.bal.total)}</b></div></button>`; })()}
       <div class="foot-note">آخر مزامنة ${ago(sn.at)}</div>`;
   }
 
@@ -671,7 +679,6 @@
     const r = (k, i, c, t, sub = '') => `<button class="item" data-more="${k}"><div class="av" style="background:${c}22;color:${c}">${icon(i, 18)}</div><div class="m"><b>${t}</b>${sub ? `<span>${sub}</span>` : ''}</div><div class="e">${icon('chevL', 16)}</div></button>`;
     return `${title('المزيد', `${esc(S.user?.full_name || '')} · المدير`)}${statusBars()}
       <h2 class="sec">إلك بس</h2><div class="card flush">
-        ${r('me', 'lock', '#e3c37b', 'ماليتي', me ? `يبقى إلك ${fmt(meView().bal?.total ?? me.left)}${me.officeOwes ? ` · المكتب مدين إلك ${fmt(me.officeOwes)}` : ''}` : '')}
         ${L ? r('dep', 'hand', '#e3c37b', 'حطيت فلوس من عندي', L.owed ? `المكتب مدين إلك ${fmt(L.owed)}` : 'إيداع بالصندوق') : ''}</div>
       ${L ? `<h2 class="sec">الموظفين</h2><div class="card flush">
         ${r('staff', 'users', '#6e98f5', 'الموظفون والصلاحيات', `${(sn.staff || []).filter((u) => u.role !== 'admin').length} موظف`)}
@@ -1296,32 +1303,55 @@
     m.pendingN = n;
     return m;
   }
-  const PEND = '<span class="chip gold" style="display:inline-block;font-size:10.5px;padding:1px 7px;margin-left:4px">⏳ تتزامن</span>';
-  const ME_UNLOCK = 'zm-me-unlocked';
-  function meSheet() {
+  const PEND = '<span class="chip gold" style="display:inline-block;font-size:10.5px;padding:1px 7px;margin-left:4px">تتزامن…</span>';
+  // «جيبي» صار تبويب: الرمز السري مرة وحدة باليوم
+  const meOpen = () => LS.get('zm-me-day') === todayStr();
+  function meSheet() { closeSheet(true); S.tab = 'me'; render(); window.scrollTo(0, 0); }
+  function tabMe() {
     const m = meView();
-    if (!m) return toast('حدّث برنامج المكتب على الحاسبة الرئيسية', true);
-    let ok = false; try { ok = sessionStorage.getItem(ME_UNLOCK) === '1'; } catch { /* ignore */ }
-    if (m.pin && !ok) {
-      openSheet('ماليتي', `<div class="me-lk">${icon('lock', 34)}<b>خاص بالمدير</b><span>اكتب الرمز السري</span>
-        <input class="input" name="pin" type="password" inputmode="numeric" style="text-align:center;letter-spacing:8px;max-width:200px">
-        <button class="btn btn-gold btn-block" id="ok">فتح</button></div>`, (sb) => {
-        const go = () => dcodeIO.bcrypt.compare(val(sb, 'pin'), m.pin, (err, good) => {
-          if (err || !good) return toast('الرمز غير صحيح', true);
-          try { sessionStorage.setItem(ME_UNLOCK, '1'); } catch { /* ignore */ }
-          meSheet();
-        });
-        sb.querySelector('#ok').onclick = go;
-        sb.querySelector('[name=pin]').addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
-        setTimeout(() => sb.querySelector('[name=pin]').focus(), 300);
+    if (!m) return `${title('جيبي')}<div class="empty">حدّث برنامج المكتب على الحاسبة الرئيسية</div>`;
+    if (m.pin && !meOpen()) {
+      return `${title('جيبي', 'خاص بالمدير')}<div class="card me-lk">${icon('lock', 34)}<b>خاص بالمدير</b><span>اكتب الرمز السري (مرة وحدة باليوم)</span>
+        <input class="input" id="mepin" type="password" inputmode="numeric" style="text-align:center;letter-spacing:8px;max-width:200px">
+        <button class="btn btn-gold btn-block" id="mepinok">فتح</button></div>`;
+    }
+    return `${title('جيبي', `${MONTHS[Number(m.month.slice(5)) - 1]}${m.pendingN ? ` · ${m.pendingN} تتزامن ويا الحاسبة` : ''}`)}${meParts().html}`;
+  }
+  function bindMe(sb) {
+    const pin = sb.querySelector('#mepin');
+    if (pin) {
+      const go = () => dcodeIO.bcrypt.compare(pin.value.trim(), meView().pin, (err, good) => {
+        if (err || !good) return toast('الرمز غير صحيح', true);
+        LS.set('zm-me-day', todayStr()); paintMain();
       });
+      sb.querySelector('#mepinok').onclick = go;
+      pin.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
       return;
     }
+    const P = meParts(); if (!P || !sb.querySelector('#mp')) return; const { m, panel } = P;
+    bindOffice(sb);
+    sb.querySelector('#ex').onclick = () => meMoveSheet('expense');
+    sb.querySelector('#wd').onclick = () => meMoveSheet('withdraw');
+    sb.querySelector('#cnt').onclick = () => meCountSheet();
+    const bindPanel = () => {
+      const mp = sb.querySelector('#mp');
+      mp.querySelectorAll('[data-me]').forEach((b) => { b.onclick = () => { const [k, id] = b.dataset.me.split(/:(.+)/); ({ mv: meEditSheet, adj: meAdjSheet, day: meDaySheet, debt: meDebtSheet })[k](id); }; });
+      mp.querySelectorAll('[data-res]').forEach((b) => { b.onclick = () => meMoveSheet(b.dataset.res); });
+      const q = (s2, f) => { const el = mp.querySelector(s2); if (el) el.onclick = f; };
+      q('#spall', () => { if (confirm(`تسجيل الباقي (${fmt(m.bal.total)}) مصاريف غير مفصّلة؟`)) sendOp('me:spendAll', { month: m.month }, `الشهر انصرف بالكامل ${fmt(m.bal.total)}`); });
+      q('#budset', () => meBudgetSheet());
+      q('#newdebt', () => meDebtSheet(null));
+    };
+    bindSeg(sb, 'mtab', (v) => { S.meTab = v; sb.querySelector('#mp').innerHTML = panel[v](); bindMoney(sb); bindPanel(); });
+    bindPanel();
+  }
+  function meParts() {
+    const m = meView(); if (!m) return null;
     const bud = m.cfg.budgets || {};
     const st = m.steps.find((x) => x.n === m.current);
     const bar = (pct, c) => `<div class="mbar"><i style="width:${Math.min(100, pct)}%;background:${c}"></i></div>`;
     const MV = { withdraw: 'سحب من الدرج', debt_pay: 'قسط دين', reserve_in: 'حطيت بالاحتياطي', reserve_out: 'سحبت من الاحتياطي' };
-    const how = (x) => (x.method === 'card' ? ' · 💳' : '');
+    const how = (x) => (x.method === 'card' ? ' · بطاقة' : '');
     const sign = (x) => (['withdraw', 'reserve_out'].includes(x.kind) ? '+' : '−');
     const TABS = [['mv', 'الحركات'], ['days', 'الجرود'], ['bud', 'الميزانية'], ['debt', 'الديون'], ['res', 'الاحتياطي']];
     const tab = S.meTab || 'mv';
@@ -1348,10 +1378,10 @@
       res: () => `<div class="card hero"><div class="lbl">الاحتياطي</div><div class="big">${fmt(m.reserve)}<small>د.ع</small></div><div class="foot-note" style="text-align:right">${m.reserveMonths} شهر من مصاريفك الضرورية${m.reserveTarget ? ` · الهدف ${fmt(m.reserveTarget)}` : ''}</div></div>
         <div class="grid2"><button class="btn btn-gold" data-res="reserve_in">حطيت بالاحتياطي</button><button class="btn btn-ghost" data-res="reserve_out">سحبت منه</button></div>`,
     };
-    openSheet('ماليتي', `
+    const html = `
       <div class="card hero"><div class="lbl">اللي بقى إلك هسه</div><div class="big">${fmt(m.bal.total)}<small>د.ع</small></div>
-        ${m.pendingN ? `<div class="foot-note" style="text-align:right;margin-bottom:6px">⏳ ${m.pendingN} ${m.pendingN > 1 ? 'حركات تتزامن' : 'حركة تتزامن'} ويا الحاسبة · آخر اتصال بالحاسبة ${ago(S.snap.at)}</div>` : ''}
-        <div class="me-sp"><div><span>💵 كاش</span><b>${fmt(m.bal.cash)}</b></div><div><span>💳 بطاقات</span><b>${fmt(m.bal.card)}</b></div>
+        ${m.pendingN ? `<div class="foot-note" style="text-align:right;margin-bottom:6px">${m.pendingN} ${m.pendingN > 1 ? 'حركات تتزامن' : 'حركة تتزامن'} ويا الحاسبة · آخر اتصال بالحاسبة ${ago(S.snap.at)}</div>` : ''}
+        <div class="me-sp"><div><span>كاش</span><b>${fmt(m.bal.cash)}</b></div><div><span>بطاقات</span><b>${fmt(m.bal.card)}</b></div>
         <div><span>وصل جيبك هالشهر</span><b class="green">${fmt(m.withdraw)}</b></div><div><span>مصاريفك هالشهر</span><b class="red">${fmt(m.expense)}</b></div>
         ${m.officePaid ? `<div><span>مصاريف مكتب من جيبك</span><b class="red">${fmt(m.officePaid)}</b></div>` : ''}${m.debtPay ? `<div><span>أقساط ديون</span><b>${fmt(m.debtPay)}</b></div>` : ''}</div></div>
       <div class="grid3" style="margin-bottom:10px"><button class="pri" id="ex">${icon('plus', 20)}صرفت</button><button id="wd">${icon('wallet', 20)}سحب</button><button id="cnt">${icon('cash', 20)}عدّيت جيبي</button></div>
@@ -1363,25 +1393,10 @@
         <div class="kpi"><div class="l">خطوتك الحالية</div><div class="v">${m.current}/5</div><div class="s">${esc(st?.title || 'كل الخطوات تمت ✓')}</div></div>
         <div class="kpi"><div class="l">الاحتياطي</div><div class="v">${m.reserveMonths} شهر</div><div class="s">${fmt(m.reserve)}</div></div>
         <div class="kpi"><div class="l">باقي ديونك</div><div class="v ${m.debtLeft ? 'red' : 'green'}">${fmt(m.debtLeft)}</div><div class="s">${m.debtLeft ? (m.payoffMonths ? `تخلص خلال ${m.payoffMonths} شهر` : 'حدد الأقساط') : 'ما عليك ديون'}</div></div>
-      </div>`, (sb) => {
-      bindOffice(sb);
-      sb.querySelector('#ex').onclick = () => meMoveSheet('expense');
-      sb.querySelector('#wd').onclick = () => meMoveSheet('withdraw');
-      sb.querySelector('#cnt').onclick = () => meCountSheet();
-      const bindPanel = () => {
-        const mp = sb.querySelector('#mp');
-        mp.querySelectorAll('[data-me]').forEach((b) => { b.onclick = () => { const [k, id] = b.dataset.me.split(/:(.+)/); ({ mv: meEditSheet, adj: meAdjSheet, day: meDaySheet, debt: meDebtSheet })[k](id); }; });
-        mp.querySelectorAll('[data-res]').forEach((b) => { b.onclick = () => meMoveSheet(b.dataset.res); });
-        const q = (s, f) => { const el = mp.querySelector(s); if (el) el.onclick = f; };
-        q('#spall', () => { if (confirm(`تسجيل الباقي (${fmt(m.bal.total)}) مصاريف غير مفصّلة؟`)) sendOp('me:spendAll', { month: m.month }, `الشهر انصرف بالكامل ${fmt(m.bal.total)}`); });
-        q('#budset', () => meBudgetSheet());
-        q('#newdebt', () => meDebtSheet(null));
-      };
-      bindSeg(sb, 'mtab', (v) => { S.meTab = v; sb.querySelector('#mp').innerHTML = panel[v](); bindMoney(sb); bindPanel(); });
-      bindPanel();
-    });
+      </div>`;
+    return { m, panel, html };
   }
-  const meMethod = (cur = 'cash') => `<div class="field"><label>دفعتها</label>${seg('mth', [['cash', '💵 كاش'], ['card', '💳 بطاقة']], cur)}</div>`;
+  const meMethod = (cur = 'cash') => `<div class="field"><label>دفعتها</label>${seg('mth', [['cash', 'كاش'], ['card', 'بطاقة']], cur)}</div>`;
   const meCats = (cats, cur) => `<div class="field me-cat"><label>القسم</label>${seg('cat', cats.slice(0, 4).map((c) => [c, c]), cats.slice(0, 4).includes(cur) ? cur : '')}<div style="height:6px"></div>${seg('cat2', cats.slice(4).map((c) => [c, c]), cats.slice(4).includes(cur) ? cur : '')}</div>`;
   const bindCats = (sb, init, set) => {
     bindSeg(sb, 'cat', (v) => { set(v); sb.querySelectorAll('[data-seg="cat2"] button').forEach((b) => b.classList.remove('on')); });
@@ -1394,7 +1409,7 @@
     const ocats = S.snap.categories?.length ? S.snap.categories : ['إيجار', 'رواتب', 'كهرباء', 'إنترنت', 'قرطاسية', 'ضيافة', 'نقل'];
     openSheet(T[kind], `
       ${moneyField('amt', 'المبلغ')}
-      ${kind === 'expense' ? `<div class="field"><label>لمنو؟</label>${seg('who', [['me', 'إلي (شخصي)'], ['office', '🏢 للمكتب']], 'me')}</div>
+      ${kind === 'expense' ? `<div class="field"><label>لمنو؟</label>${seg('who', [['me', 'إلي (شخصي)'], ['office', 'للمكتب']], 'me')}</div>
         <div id="mepart">${meCats(cats, cats[0])}</div>
         <div id="ofpart" style="display:none"><div class="field"><label>بند المكتب</label><input class="input" name="ocat" placeholder="مثال: كهرباء"></div>
           <div class="chips wrap">${ocats.map((c) => `<button type="button" data-ocat="${esc(c)}">${esc(c)}</button>`).join('')}</div>
@@ -1471,7 +1486,7 @@
   // «عدّيت جيبي»: الفرق ويا النظام ينسجل تسوية
   function meCountSheet() {
     const b = meView().bal; let mth = 'cash';
-    openSheet('عدّيت جيبي', `${seg('mth', [['cash', '💵 الكاش'], ['card', '💳 البطاقات']], 'cash')}
+    openSheet('عدّيت جيبي', `${seg('mth', [['cash', 'الكاش'], ['card', 'البطاقات']], 'cash')}
       <div style="height:10px"></div>${moneyField('amt', 'اللي عندك فعلاً هسه', b.cash)}
       <div class="card" id="cmp"></div>
       <div class="field" id="whyf"></div>
@@ -2053,12 +2068,26 @@
 
   // ═════════════ الفلوس ═════════════
   function tabMoney() {
-    const F = [['home', 'اليوم'], ['cash', 'الصندوق'], ['invoices', 'الفواتير'], ['debts', 'الديون'], ['days', 'اليومي'], ['expenses', 'المصاريف'], ['year', 'السنوي'], ['external', 'الخارجي']];
-    if (!F.some(([k]) => k === S.fin)) S.fin = 'home';
-    const body = ({ home: () => tabToday(true), cash: finCash, invoices: () => tabInvoices(true), debts: debtsView, days: finDays, expenses: finExpenses, external: finExternal, year: finYear })[S.fin]();
+    const F = [['cash', 'الصندوق'], ['debts', 'الديون'], ['reports', 'التقارير'], ['invoices', 'الفواتير']];
+    // أقسام «التقارير»: تفتح من القائمة وترجع بزر رجوع
+    const SUB = { days: ['اليومي', finDays], expenses: ['المصاريف', finExpenses], year: ['السنوي', finYear], external: ['الدخل الخارجي', finExternal] };
+    if (!SUB[S.fin] && !F.some(([k]) => k === S.fin)) S.fin = 'cash';
+    const cur = SUB[S.fin] ? 'reports' : S.fin;
+    const body = SUB[S.fin]
+      ? `<button class="btn btn-ghost btn-sm press" data-fin="reports" style="margin-bottom:8px">${icon('chevR', 16)} التقارير</button>${SUB[S.fin][1]()}`
+      : ({ cash: finCash, debts: debtsView, reports: finReports, invoices: () => tabInvoices(true) })[S.fin]();
     setTimeout(() => bindSeg($app.querySelector('#main'), 'fin', (v) => { S.fin = v; paintMain(); }));
     return `${title('المال', 'خاص بالمدير', S.fin === 'invoices' ? `<button class="btn btn-gold btn-sm press" onclick="window.__zm.newInvoice()">${icon('plus', 16)} فاتورة</button>` : '')}${statusBars()}
-      <div class="seg scroll" data-seg="fin">${F.map(([v, l]) => `<button type="button" data-v="${v}" class="${v === S.fin ? 'on' : ''}">${l}</button>`).join('')}</div>${body}`;
+      <div class="seg" data-seg="fin">${F.map(([v, l]) => `<button type="button" data-v="${v}" class="${v === cur ? 'on' : ''}">${l}</button>`).join('')}</div>${body}`;
+  }
+  function finReports() {
+    const sn = S.snap; const ym = Object.keys(sn.months).sort().pop(); const d = sn.months[ym] || {};
+    const inc = d.monthIncome?.total || 0; const exp = d.expensesTotal || 0;
+    const row = (k, i, t, sub) => `<button class="item press" data-fin="${k}"><div class="av gray">${icon(i, 18)}</div><div class="m"><b>${t}</b><span>${sub}</span></div><div class="e">${icon('chevL', 16)}</div></button>`;
+    return `<div class="card"><div class="me-row"><div class="h"><b>دخل المكتب — ${monthName(ym)}</b><span class="green"><b>${fmt(inc)}</b></span></div></div>
+        <div class="me-row"><div class="h"><b>مصاريف المكتب</b><span class="red"><b>−${fmt(exp)}</b></span></div></div>
+        <div class="me-row"><div class="h"><b>ربح المكتب</b><span><b>${fmt(d.netProfit ?? inc - exp)}</b></span></div></div></div>
+      <div class="card flush list">${row('days', 'task', 'اليومي', 'دخل كل يوم')}${row('expenses', 'wallet', 'المصاريف', 'كل مصاريف المكتب')}${row('year', 'chart', 'السنوي', 'شهر بشهر')}${row('external', 'up', 'الدخل الخارجي', 'مدخولك من برّه المكتب')}</div>`;
   }
   // ═════════════ الدخل اليومي: كل يوم بالتفصيل (كاش / كي كارد) لأي شهر ═════════════
   function dayIncome(day) {
@@ -2304,7 +2333,7 @@
     const red = /delete|void/.test(a.action || ''); const amber = /update/.test(a.action || '');
     return `<button class="item noic" data-audit="${a.id}" style="align-items:flex-start">
       <span style="width:9px;height:9px;border-radius:50%;margin-top:7px;flex:none;background:${red ? 'var(--red)' : amber ? 'var(--amber)' : 'var(--gold)'}"></span>
-      <div class="m"><b style="white-space:normal;line-height:1.5">${esc(a.summary)}</b>
+      <div class="m"><b style="white-space:normal;line-height:1.5">${esc(audSum(a))}</b>
         ${a.reason ? `<span class="amber" style="white-space:normal">السبب: ${esc(a.reason)}</span>` : ''}
         <span>${dayTime(a.at)}${a.user_name ? ` · ${esc(a.user_name)}` : ''}${a.source ? ` · ${esc(a.source)}` : ''}</span></div></button>`;
   }
@@ -2322,7 +2351,7 @@
     } else if (d?.deleted) {
       body = `<div class="card flush">${d.deleted.map((x) => `<div class="item noic"><div class="m"><b>${esc(x.receipt_no)} · ${esc(x.company_name || x.client_name)}</b><span style="white-space:normal">${x.items.map((i) => `${esc(i.name)} ${fmt(i.price)}`).join('، ')}</span></div><div class="e"><b class="num red">${fmt(x.total_amount)}</b></div></div>`).join('')}</div>`;
     }
-    openSheet('تفاصيل العملية', `<div class="card"><b style="line-height:1.6">${esc(a.summary)}</b>
+    openSheet('تفاصيل العملية', `<div class="card"><b style="line-height:1.6">${esc(audSum(a))}</b>
       ${a.reason ? `<div class="kv"><span>السبب</span><b class="amber">${esc(a.reason)}</b></div>` : ''}
       <div class="kv"><span>بواسطة</span><b>${esc(a.user_name || '—')}</b></div><div class="kv"><span>الجهاز</span><b>${esc(a.source || '—')}</b></div><div class="kv"><span>الوقت</span><b>${dayTime(a.at)}</b></div></div>${body}
       <button class="btn btn-ghost btn-block red" id="adel">${icon('trash', 17)} حذف من السجل</button>`, (sb) => {
@@ -2331,6 +2360,9 @@
   }
   // الأنشطة المحذوفة من الآيفون تختفي فوراً (قبل أن يطبقها جهاز المكتب)
   const auditHidden = () => { const h = new Set(); queue().filter((o) => o.type === 'audit:delete').forEach((o) => (o.payload.ids || []).forEach((i) => h.add(i))); return h; };
+  // بعض العمليات توصل من برنامج المكتب بدون وصف (اسم القناة نفسه)
+  const AUD_NAMES = { 'checks:dismiss': 'إخفاء تنبيه من فاحص الحسابات', 'checks:list': 'فحص الحسابات' };
+  const audSum = (a) => (a.summary && a.summary !== a.action && !/^[a-z]+:[a-zA-Z]+$/.test(a.summary) ? a.summary : AUD_NAMES[a.action || a.summary] || 'عملية بالنظام');
   const auditList = () => { const h = auditHidden(); return (S.snap.audit || []).filter((a) => !h.has(a.id)); };
   function bindAudit(root) {
     root.querySelectorAll('[data-audit]').forEach((el) => { el.onclick = () => { const a = (S.snap.audit || []).find((x) => String(x.id) === el.dataset.audit); if (a) auditDetail(a); }; });
@@ -2496,6 +2528,7 @@
 
   // ═════════════ زر (+): كل عمليات المكتب من مكان واحد ═════════════
   const ADD = [
+    ['sale', 'receipt', 'بيع'], ['mespend', 'wallet', 'صرفت (جيبي)'],
     ['inv', 'receipt', 'فاتورة'], ['debt', 'cash', 'تسديد دين'], ['exp', 'wallet', 'مصروف'],
     ['req', 'chat', 'إرسال متطلبات'], ['task', 'task', 'عمل لموظف'], ['swap', 'card', 'كي كارد بكاش'],
     ['sal', 'users', 'صرف رواتب'], ['abs', 'clock', 'غياب / إجازة'], ['dep', 'hand', 'إيداع من جيبي'],
@@ -2505,6 +2538,7 @@
     LS.set('zm-recent', [k, ...(LS.get('zm-recent') || []).filter((x) => x !== k)].slice(0, 3));
     ({
       inv: () => invoiceForm(), exp: () => expenseSheet(), req: () => reqSheet(), task: () => taskSheet(), swap: () => swapSheet(), client: () => clientForm(), ext: () => externalSheet(),
+      sale: () => { closeSheet(true); S.tab = 'sale'; render(); window.scrollTo(0, 0); }, mespend: () => meMoveSheet('expense'),
       sal: salPaySheet, abs: absSheet, dep: depositSheet, courier: couriersSheet, jrd: cashCloseSheet,
       debt: () => { S.tab = 'office'; S.oseg = 'clients'; closeSheet(true); render(); toast('اختر العميل ثم «دفعة»'); },
     })[k]?.();
