@@ -2015,7 +2015,12 @@
       const m = bindSeg(sb, 'method'); const d = fo ? bindSeg(sb, 'dest') : () => 'box';
       const v = (k) => (sb.querySelector(`[name=${k}]`) ? mval(sb, k) : 0);
       const upd = () => { const a = v('amount'); const t = v('debt') + v('credit') + v('aside') + v('fees'); sb.querySelector('#left').textContent = a ? (t === a ? 'موزّع كله ✓' : `باقي ${fmt(a - t)} ما موزّع`) : ''; };
-      sb.querySelectorAll('input').forEach((i) => i.addEventListener('input', upd));
+      // مثل الحاسبة: المبلغ يروح أول لديونه (الأقدم)، بعدين رسوم دفعتها عنه، والباقي «شغل جاي» — لحد ما تغيّر التوزيع بإيدك
+      let touched = false;
+      const set = (k, x) => { const el = sb.querySelector(`[name=${k}]`); if (el) el.value = x ? fmt(x) : ''; };
+      const auto = () => { if (touched) return; const a = v('amount'); const d0 = Math.min(owes, a); const f0 = Math.min(fo, a - d0); set('debt', d0); set('fees', f0); set('aside', 0); set('credit', a - d0 - f0); };
+      sb.querySelector('[name=amount]').addEventListener('input', () => { auto(); upd(); });
+      sb.querySelectorAll('input:not([name=amount])').forEach((i) => i.addEventListener('input', () => { touched = true; upd(); }));
       sb.querySelector('#ok').onclick = () => {
         const amount = v('amount'); const p = { debt: v('debt'), credit: v('credit'), aside: v('aside'), fees: v('fees') };
         if (!amount) return toast('اكتب المبلغ', true);
