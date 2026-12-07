@@ -638,7 +638,7 @@
         ${emps.length ? emps.map((e) => `<div class="item noic"><div class="m"><b>${esc(e.full_name)}</b><span>${e.today.count} فاتورة · كاش ${fmt(e.today.cash)} · كي ${fmt(e.today.qi)}</span></div><div class="e"><b class="num">${fmt(e.today.total)}</b></div></div>`).join('') : '<div class="item noic"><div class="m"><b>ما انقطعت فواتير اليوم بعد</b></div></div>'}
         ${last.map(auditRow).join('')}
       </div>
-      ${embed || !sn.me ? '' : (() => { const v = meView(); return `<h2 class="sec">جيبك</h2><button class="card item noic press" data-tabgo="me" style="width:100%"><div class="m"><b>اللي بقى إلك</b><span>كاش ${fmt(v.bal.cash)} · بطاقات ${fmt(v.bal.card)}</span></div><div class="e"><b class="gold num">${fmt(v.bal.total)}</b></div></button>`; })()}
+      ${embed || !sn.me ? '' : (() => { const v = meView(); return `<h2 class="sec">جيبك</h2><button class="card item noic press" data-tabgo="me" style="width:100%"><div class="m"><b>اللي بقى إلك</b><span>كاش ${fmt(v.bal.cash)} · كي ${fmt(v.bal.qi)} · POS ${fmt(v.bal.pos)}</span></div><div class="e"><b class="gold num">${fmt(v.bal.total)}</b></div></button>`; })()}
       <div class="foot-note">آخر مزامنة ${ago(sn.at)}</div>`;
   }
 
@@ -1238,6 +1238,10 @@
     const m = JSON.parse(JSON.stringify(base));
     // برنامج مكتب أقدم من 2.12: ما يرسل الكاش/البطاقات ولا التسويات
     if (!m.bal) m.bal = { cash: m.left || 0, card: 0, total: m.left || 0 };
+    // كل حساب لحاله: كاش، كي كارد، POS (برنامج أقدم يرسل «بطاقات» سوا ← كي كارد)
+    if (m.bal.qi === undefined) { m.bal.qi = m.bal.card || 0; m.bal.pos = 0; }
+    const MK = (x) => (x === 'card' ? 'qi' : ['cash', 'qi', 'pos'].includes(x) ? x : 'cash');
+    m.moves.forEach((x) => { x.method = MK(x.method); }); m.adjusts.forEach((x) => { x.method = MK(x.method); });
     m.adjusts = m.adjusts || []; m.days = (m.days || []).map((d) => ({ card: 0, cash: d.amount, cashPart: d.amount, auto: d.amount, to_me: null, ...d }));
     m.fromClose = m.fromClose || 0; m.officePaid = m.officePaid || 0; m.adjust = m.adjust || 0;
     const ym = (m.month || todayStr().slice(0, 7));
@@ -1246,7 +1250,7 @@
     // أثر الحركة على جيبك (+ يزيد، − ينقص) وعلى أرقام الشهر
     const eff = (x, k) => {
       const v = x.amount * k; const mth = x.kind === 'withdraw' ? 'cash' : (x.method || 'cash');
-      const sg = OUT.includes(x.kind) ? -1 : 1; m.bal[mth] += sg * v; m.bal.total += sg * v;
+      const sg = OUT.includes(x.kind) ? -1 : 1; m.bal[MK(mth)] += sg * v; m.bal.total += sg * v;
       if (!inMonth(x.day)) return;
       if (x.kind === 'expense') { m.expense += v; m.byCat[x.category || 'أخرى'] = (m.byCat[x.category || 'أخرى'] || 0) + v; }
       if (x.kind === 'debt_pay') m.debtPay += v;
@@ -1268,19 +1272,19 @@
         const y = { ...x, amount: p.amount, category: x.kind === 'expense' ? (p.category || x.category) : null, notes: p.notes, day: p.day || x.day, method: x.kind === 'withdraw' ? 'cash' : (p.method || 'cash'), pending: true };
         eff(y, 1); m.moves[i] = y;
       } else if (o.type === 'me:adjust') {
-        const mth = p.method === 'card' ? 'card' : 'cash'; const diff = (p.counted || 0) - m.bal[mth]; if (!diff) continue;
+        const mth = MK(p.method); const diff = (p.counted || 0) - m.bal[mth]; if (!diff) continue;
         m.bal[mth] += diff; m.bal.total += diff; m.adjust = (m.adjust || 0) + diff;
-        m.adjusts.unshift({ id: `p${o.id}`, pending: true, amount: diff, method: mth, reason: ({ last: 'باقي من الشهر الفات', client: 'زبون انطاني وما سجلته', spent: 'صرفت وما سجلته', office: 'دفعت للمكتب' })[p.reason] || 'ما أعرف', day: todayStr() });
+        m.adjusts.unshift({ id: `p${o.id}`, pending: true, amount: diff, method: mth, reason: ({ last: 'باقي من الشهر الفات', client: 'زبون انطاني وما سجلته', spent: 'صرفت وما سجلته', office: 'دفعت للمكتب', moved: 'انتقلت بين الكاش والكي والـPOS' })[p.reason] || 'ما أعرف', day: todayStr() });
       } else if (o.type === 'me:adjustDelete') {
         const i = m.adjusts.findIndex((y) => String(y.id) === String(p.id)); if (i < 0) continue;
-        const a = m.adjusts[i]; m.bal[a.method] -= a.amount; m.bal.total -= a.amount; m.adjust -= a.amount; m.adjusts.splice(i, 1);
+        const a = m.adjusts[i]; m.bal[MK(a.method)] -= a.amount; m.bal.total -= a.amount; m.adjust -= a.amount; m.adjusts.splice(i, 1);
       } else if (o.type === 'me:toMe') {
         const d = m.days.find((y) => y.day === p.day); if (!d) continue;
         const nv = p.amount === null || p.amount === undefined ? d.auto : p.amount; const dv = nv - d.amount;
         m.bal.cash += dv; m.bal.total += dv; m.withdraw += dv; m.fromClose += dv;
         Object.assign(d, { amount: nv, cashPart: nv - d.card, to_me: p.amount ?? null, pending: true });
       } else if (o.type === 'me:spendAll') {
-        ['cash', 'card'].forEach((k) => { const v = m.bal[k]; if (v > 0) eff({ kind: 'expense', amount: v, method: k, category: 'أخرى', day: todayStr() }, 1); });
+        ['cash', 'qi', 'pos'].forEach((k) => { const v = m.bal[k]; if (v > 0) eff({ kind: 'expense', amount: v, method: k, category: 'أخرى', day: todayStr() }, 1); });
         m.moves.unshift({ id: `p${o.id}`, pending: true, kind: 'expense', amount: 0, category: 'أخرى', notes: 'الشهر انصرف بالكامل', day: todayStr() });
       } else if (o.type === 'me:debtSave') {
         const d = m.debts.find((y) => String(y.id) === String(p.id));
@@ -1298,6 +1302,7 @@
       m.bal.cash -= p.amount; m.bal.total -= p.amount;
       if (inMonth(p.expense_date)) { m.officePaid += p.amount; m.moves.unshift({ id: `p${o.id}`, pending: true, kind: 'office', amount: p.amount, category: `للمكتب: ${p.category}`, notes: p.notes, day: p.expense_date }); }
     }
+    m.bal.card = m.bal.qi + m.bal.pos;
     m.left = m.withdraw + m.external - (m.officePaid || 0) - m.expense - m.debtPay - m.saved + (m.adjust || 0);
     m.debtLeft = m.debts.reduce((a, d) => a + d.remaining, 0);
     m.pendingN = n;
@@ -1351,7 +1356,7 @@
     const st = m.steps.find((x) => x.n === m.current);
     const bar = (pct, c) => `<div class="mbar"><i style="width:${Math.min(100, pct)}%;background:${c}"></i></div>`;
     const MV = { withdraw: 'سحب من الدرج', debt_pay: 'قسط دين', reserve_in: 'حطيت بالاحتياطي', reserve_out: 'سحبت من الاحتياطي' };
-    const how = (x) => (x.method === 'card' ? ' · بطاقة' : '');
+    const how = (x) => (x.method && x.method !== 'cash' ? ` · ${MNM[x.method] || 'كي كارد'}` : '');
     const sign = (x) => (['withdraw', 'reserve_out'].includes(x.kind) ? '+' : '−');
     const TABS = [['mv', 'الحركات'], ['days', 'الجرود'], ['bud', 'الميزانية'], ['debt', 'الديون'], ['res', 'الاحتياطي']];
     const tab = S.meTab || 'mv';
@@ -1359,12 +1364,12 @@
       mv: () => {
         const rows = [
           ...m.moves.map((x) => ({ day: x.day, k: `mv:${x.id}`, t: x.category || x.debt_name || MV[x.kind] || '', s: `${x.pending ? PEND : ''}${esc(x.notes || '')} ${x.day}${how(x)}`, v: `${sign(x)}${fmt(x.amount)}`, c: sign(x) === '+' ? 'green' : '' })),
-          ...m.adjusts.map((x) => ({ day: x.day, k: `adj:${x.id}`, t: `تسوية جيبك${x.method === 'card' ? ' (بطاقات)' : ''}`, s: `${x.pending ? PEND : ''}${esc(x.reason || '')} · ${x.day}`, v: `${x.amount > 0 ? '+' : '−'}${fmt(Math.abs(x.amount))}`, c: x.amount > 0 ? 'green' : 'red' })),
-          ...m.days.map((x) => ({ day: x.day, k: `day:${x.day}`, t: 'جرد الصندوق', s: `${x.pending ? PEND : ''}${x.day} · كاش ${fmt(x.cashPart)}${x.card ? ` + بطاقات ${fmt(x.card)}` : ''}`, v: `+${fmt(x.amount)}`, c: 'green' })),
+          ...m.adjusts.map((x) => ({ day: x.day, k: `adj:${x.id}`, t: `تسوية جيبك${x.method !== 'cash' ? ` (${MNM[x.method] || 'كي كارد'})` : ''}`, s: `${x.pending ? PEND : ''}${esc(x.reason || '')} · ${x.day}`, v: `${x.amount > 0 ? '+' : '−'}${fmt(Math.abs(x.amount))}`, c: x.amount > 0 ? 'green' : 'red' })),
+          ...m.days.map((x) => ({ day: x.day, k: `day:${x.day}`, t: 'جرد الصندوق', s: `${x.pending ? PEND : ''}${x.day} · كاش ${fmt(x.cashPart)}${x.qi ? ` + كي ${fmt(x.qi)}` : ''}${x.pos ? ` + POS ${fmt(x.pos)}` : ''}${!x.qi && !x.pos && x.card ? ` + بطاقات ${fmt(x.card)}` : ''}`, v: `+${fmt(x.amount)}`, c: 'green' })),
         ].sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0));
         return rows.length ? `<div class="card flush">${rows.map((r) => `<button class="item noic press" style="width:100%" data-me="${r.k}"><div class="m"><b>${esc(r.t)}</b><span>${r.s}</span></div><div class="e"><b class="${r.c}">${r.v}</b></div></button>`).join('')}</div>` : '<div class="foot-note">ماكو حركات هالشهر</div>';
       },
-      days: () => `<div class="card flush">${m.days.map((x) => `<button class="item noic press" style="width:100%" data-me="day:${x.day}"><div class="m"><b>${x.day}</b><span>كاش ${fmt(x.cashPart)}${x.card ? ` · بطاقات ${fmt(x.card)}` : ''}${x.to_me !== null ? ` · معدّل (التلقائي ${fmt(x.auto)})` : ''}</span></div><div class="e"><b>${fmt(x.amount)}</b></div></button>`).join('') || '<div class="foot-note">ماكو جرود هالشهر</div>'}</div>
+      days: () => `<div class="card flush">${m.days.map((x) => `<button class="item noic press" style="width:100%" data-me="day:${x.day}"><div class="m"><b>${x.day}</b><span>كاش ${fmt(x.cashPart)}${x.qi ? ` · كي ${fmt(x.qi)}` : ''}${x.pos ? ` · POS ${fmt(x.pos)}` : ''}${!x.qi && !x.pos && x.card ? ` · بطاقات ${fmt(x.card)}` : ''}${x.to_me !== null ? ` · معدّل (التلقائي ${fmt(x.auto)})` : ''}</span></div><div class="e"><b>${fmt(x.amount)}</b></div></button>`).join('') || '<div class="foot-note">ماكو جرود هالشهر</div>'}</div>
         ${m.bal.total > 0 ? `<button class="btn btn-ghost btn-block" id="spall" style="margin-top:10px">الشهر انصرف بالكامل (${fmt(m.bal.total)})</button><div class="foot-note">الباقي ينسجل «مصاريف غير مفصّلة» ويصير جيبك صفر</div>` : ''}`,
       bud: () => `<div class="card">${m.cats.map((c) => { const sp = m.byCat[c] || 0; const b = bud[c] || 0; const over = b && sp > b;
           return `<div class="me-row"><div class="h"><b>${esc(c)}</b><span><b class="${over ? 'red' : ''}">${fmt(sp)}</b>${b ? ` / ${fmt(b)}` : ''}</span></div>${bar(b ? (sp / b) * 100 : sp ? 100 : 0, over ? 'var(--red)' : 'var(--gold)')}</div>`; }).join('')}</div>
@@ -1381,7 +1386,7 @@
     const html = `
       <div class="card hero"><div class="lbl">اللي بقى إلك هسه</div><div class="big">${fmt(m.bal.total)}<small>د.ع</small></div>
         ${m.pendingN ? `<div class="foot-note" style="text-align:right;margin-bottom:6px">${m.pendingN} ${m.pendingN > 1 ? 'حركات تتزامن' : 'حركة تتزامن'} ويا الحاسبة · آخر اتصال بالحاسبة ${ago(S.snap.at)}</div>` : ''}
-        <div class="me-sp"><div><span>كاش</span><b>${fmt(m.bal.cash)}</b></div><div><span>بطاقات</span><b>${fmt(m.bal.card)}</b></div>
+        <div class="me-sp" style="grid-template-columns:1fr 1fr 1fr"><div><span>كاش</span><b>${fmt(m.bal.cash)}</b></div><div><span>كي كارد</span><b>${fmt(m.bal.qi)}</b></div><div><span>POS</span><b>${fmt(m.bal.pos)}</b></div></div><div class="me-sp" style="margin-top:8px">
         <div><span>وصل جيبك هالشهر</span><b class="green">${fmt(m.withdraw)}</b></div><div><span>مصاريفك هالشهر</span><b class="red">${fmt(m.expense)}</b></div>
         ${m.officePaid ? `<div><span>مصاريف مكتب من جيبك</span><b class="red">${fmt(m.officePaid)}</b></div>` : ''}${m.debtPay ? `<div><span>أقساط ديون</span><b>${fmt(m.debtPay)}</b></div>` : ''}</div></div>
       <div class="grid3" style="margin-bottom:10px"><button class="pri" id="ex">${icon('plus', 20)}صرفت</button><button id="wd">${icon('wallet', 20)}سحب</button><button id="cnt">${icon('cash', 20)}عدّيت جيبي</button></div>
@@ -1396,7 +1401,8 @@
       </div>`;
     return { m, panel, html };
   }
-  const meMethod = (cur = 'cash') => `<div class="field"><label>دفعتها</label>${seg('mth', [['cash', 'كاش'], ['card', 'بطاقة']], cur)}</div>`;
+  const MNM = { cash: 'كاش', qi: 'كي كارد', pos: 'POS', card: 'كي كارد' };
+  const meMethod = (cur = 'cash') => `<div class="field"><label>دفعتها</label>${seg('mth', [['cash', 'كاش'], ['qi', 'كي كارد'], ['pos', 'POS']], cur === 'card' ? 'qi' : cur)}</div>`;
   const meCats = (cats, cur) => `<div class="field me-cat"><label>القسم</label>${seg('cat', cats.slice(0, 4).map((c) => [c, c]), cats.slice(0, 4).includes(cur) ? cur : '')}<div style="height:6px"></div>${seg('cat2', cats.slice(4).map((c) => [c, c]), cats.slice(4).includes(cur) ? cur : '')}</div>`;
   const bindCats = (sb, init, set) => {
     bindSeg(sb, 'cat', (v) => { set(v); sb.querySelectorAll('[data-seg="cat2"] button').forEach((b) => b.classList.remove('on')); });
@@ -1474,9 +1480,9 @@
   // شكد وصل جيبك من جرد يوم
   function meDaySheet(day) {
     const x = meView().days.find((y) => y.day === day); if (!x) return;
-    openSheet(`جرد ${day}`, `<div class="foot-note" style="text-align:right">التلقائي: كاش ${fmt(x.cash)}${x.card ? ` + بطاقات ${fmt(x.card)}` : ''} = ${fmt(x.auto)}</div>
+    openSheet(`جرد ${day}`, `<div class="foot-note" style="text-align:right">التلقائي: كاش ${fmt(x.cash)}${x.qi ? ` + كي ${fmt(x.qi)}` : ''}${x.pos ? ` + POS ${fmt(x.pos)}` : ''}${!x.qi && !x.pos && x.card ? ` + بطاقات ${fmt(x.card)}` : ''} = ${fmt(x.auto)}</div>
       ${moneyField('amt', 'وصل جيبك من هالجرد', x.amount)}
-      <div class="foot-note" style="text-align:right">إذا خليت شي بالمكتب نزّل الرقم. التعديل يمس الكاش، والبطاقات تبقى.</div>
+      <div class="foot-note" style="text-align:right">إذا خليت شي بالمكتب نزّل الرقم. التعديل يمس الكاش، والكي كارد والـPOS يبقون.</div>
       <button class="btn btn-gold btn-block" id="ok">${icon('check', 18)} حفظ</button>
       ${x.to_me !== null ? '<button class="btn btn-ghost btn-block" id="auto" style="margin-top:8px">رجّعه تلقائي</button>' : ''}`, (sb) => {
       sb.querySelector('#ok').onclick = () => sendOp('me:toMe', { day, amount: mval(sb, 'amt') || 0 }, `جرد ${day}: وصل جيبي ${fmt(mval(sb, 'amt') || 0)}`);
@@ -1486,27 +1492,41 @@
   // «عدّيت جيبي»: الفرق ويا النظام ينسجل تسوية
   function meCountSheet() {
     const b = meView().bal; let mth = 'cash';
-    openSheet('عدّيت جيبي', `${seg('mth', [['cash', 'الكاش'], ['card', 'البطاقات']], 'cash')}
+    openSheet('عدّيت جيبي', `${seg('mth', [['cash', 'الكاش'], ['qi', 'الكي كارد'], ['pos', 'الـPOS']], 'cash')}
       <div style="height:10px"></div>${moneyField('amt', 'اللي عندك فعلاً هسه', b.cash)}
       <div class="card" id="cmp"></div>
       <div class="field" id="whyf"></div>
+      <div class="field" id="tof" hidden></div>
       <div class="foot-note" id="tip" style="text-align:right"></div>
       <button class="btn btn-gold btn-block" id="ok">${icon('check', 18)} طابق جيبي</button>`, (sb) => {
       // زيادة: منين اجت؟ نقص: وين راحت؟
-      const W = { plus: [['last', 'باقي من الشهر الفات'], ['client', 'زبون وما سجلته'], ['unknown', 'ما أعرف']], minus: [['spent', 'صرفت وما سجلته'], ['office', 'دفعت للمكتب'], ['unknown', 'ما أعرف']] };
+      // «حسبتها بمكان ثاني»: الفرق ينتقل بين الكاش والكي كارد والـPOS — جيبك الكلي ما يتغير
+      let to = null;
+      const W = { plus: [['moved', 'إجت من مكان ثاني'], ['last', 'باقي من الشهر الفات'], ['client', 'زبون وما سجلته'], ['unknown', 'ما أعرف']], minus: [['moved', 'حسبتها بمكان ثاني'], ['spent', 'صرفت وما سجلته'], ['office', 'دفعت للمكتب'], ['unknown', 'ما أعرف']] };
       let side = ''; let why = () => 'unknown';
       const upd = () => {
         const sys = b[mth]; const d = (mval(sb, 'amt') || 0) - sys;
         const nside = d < 0 ? 'minus' : 'plus';
+        const others = ['cash', 'qi', 'pos'].filter((k) => k !== mth); if (!others.includes(to)) to = others[0];
         if (nside !== side) { side = nside; sb.querySelector('#whyf').innerHTML = `<label>${d < 0 ? 'وين راح الفرق؟' : 'منين الفرق؟'}</label>${seg('why', W[side], W[side][0][0])}`; why = bindSeg(sb, 'why', () => upd()); }
         sb.querySelector('#cmp').innerHTML = `<div class="me-row"><div class="h"><b>حسب النظام</b><span>${fmt(sys)}</span></div></div><div class="me-row"><div class="h"><b>${d >= 0 ? 'جيبك أكثر بـ' : 'جيبك أقل بـ'}</b><span class="${d >= 0 ? 'green' : 'red'}"><b>${fmt(Math.abs(d))}</b></span></div></div>`;
+        const tf = sb.querySelector('#tof'); tf.hidden = !(why() === 'moved' && d);
+        if (!tf.hidden && tf.dataset.k !== `${mth}${d < 0}`) { tf.dataset.k = `${mth}${d < 0}`; tf.innerHTML = `<label>${d < 0 ? 'وين حسبتها؟' : 'منين إجت؟'}</label>${seg('to', others.map((k) => [k, MNM[k]]), to)}`; bindSeg(sb, 'to', (v) => { to = v; upd(); }); }
+        if (why() === 'moved' && d) { sb.querySelector('#tip').textContent = `${MNM[mth]} يصير ${fmt(sys + d)} · ${MNM[to]} ${d < 0 ? 'يزيد' : 'ينقص'} ${fmt(Math.abs(d))} · المجموع ما يتغير.`; return; }
         sb.querySelector('#tip').textContent = why() === 'client' ? 'سجّل الفاتورة أو التسديد بالبرنامج هم، لأن هذا دخل مكتب ناقص.' : why() === 'office' ? 'إذا دفعت مصروف للمكتب من جيبك، الأحسن تسجله بالمصاريف «من جيبي» حتى يبين بحسابات المكتب.' : why() === 'spent' ? 'ينسجل نقص بجيبك. إذا تتذكر على شنو، سجّله «صرفت» بدل التسوية.' : 'حسابات المكتب ما تتأثر.';
       };
-      bindSeg(sb, 'mth', (v) => { mth = v; sb.querySelector('[name=amt]').value = b[v] ? fmt(b[v]) : ''; upd(); });
+      bindSeg(sb, 'mth', (v) => { mth = v; to = null; sb.querySelector('#tof').dataset.k = ''; sb.querySelector('[name=amt]').value = b[v] ? fmt(b[v]) : ''; upd(); });
       sb.querySelector('[name=amt]').addEventListener('input', upd); upd();
       sb.querySelector('#ok').onclick = () => {
         const c = mval(sb, 'amt') || 0; if (c === b[mth]) return toast('مطابق — ماكو فرق');
-        sendOp('me:adjust', { counted: c, method: mth, reason: why() }, `عدّيت جيبي (${mth === 'card' ? 'بطاقات' : 'كاش'}): ${fmt(c)}`);
+        const r = why();
+        if (r === 'moved') {
+          const d = c - b[mth];
+          sendOp('me:adjust', { counted: c, method: mth, reason: 'moved' }, `نقل ${fmt(Math.abs(d))} بين ${MNM[mth]} و${MNM[to]}`);
+          sendOp('me:adjust', { counted: b[to] - d, method: to, reason: 'moved' }, `نقل ${fmt(Math.abs(d))} بين ${MNM[mth]} و${MNM[to]}`);
+          return;
+        }
+        sendOp('me:adjust', { counted: c, method: mth, reason: r }, `عدّيت جيبي (${MNM[mth]}): ${fmt(c)}`);
       };
     });
   }
@@ -2217,13 +2237,23 @@
   }
 
   // جرد الصندوق من الآيفون: تعدّ الكاش وتطابق الكي كارد مع تقرير الجهاز
+  const PM = { cash: 'كاش', qi_card: 'كي كارد', pos: 'POS' };
   function cashCloseSheet() {
-    const c = S.snap.cashToday; if (!c) return toast('حدّث برنامج المكتب على الحاسبة الرئيسية', true);
+    const c0 = S.snap.cashToday; if (!c0) return toast('حدّث برنامج المكتب على الحاسبة الرئيسية', true);
+    // تصحيحات طريقة الدفع اللي بعدها ما وصلت الحاسبة: نحسبها هنا حتى يتطابق الجرد فوراً
+    const c = { ...c0, pays: (c0.pays || []).map((p) => ({ ...p })) };
+    const key = { cash: 'expected', qi_card: 'qiIn', pos: 'posIn' };
+    queue().filter((q) => q.type === 'payments:method').forEach((q) => {
+      const p = c.pays.find((x) => x.id === q.payload.id); if (!p || p.method === q.payload.method) return;
+      c[key[p.method]] = (c[key[p.method]] || 0) - p.amount; c[key[q.payload.method]] = (c[key[q.payload.method]] || 0) + p.amount; p.method = q.payload.method; p.pending = true;
+    });
     openSheet('جرد الصندوق اليوم', `
       <div class="kpis">${kpi('المفروض كاش', `<span class="gold">${money(c.expected)}</span>`)}${kpi('الكي كارد المسجّل', money(c.qiIn))}${kpi('الـPOS المسجّل', money(c.posIn || 0))}</div>
       <div class="note">الأرقام حسب آخر مزامنة (${ago(S.snap.at)}). إذا انقطعت فاتورة بعدها، برنامج المكتب يحسب الجرد على الرقم الصحيح ويطلب السبب إذا اكو فرق.</div>
       ${moneyField('cnt', 'الكاش المعدود فعلياً بالصندوق')}
-      <div class="field" id="rw" hidden><label id="rl">سبب الفرق</label><input class="input" name="rs" placeholder="مثال: صرفنا أجور نقل من الصندوق"></div>
+      <div id="wp"></div>
+      <div class="field" id="rw" hidden><label id="rl">سبب الفرق</label><input class="input" name="rs" placeholder="مثال: صرفنا أجور نقل من الصندوق">
+        <div class="chips wrap" style="margin-top:6px">${['انحسبت بطريقة غلط (كاش ↔ كي كارد)', 'فاتورة ما انسجلت', 'مصروف ما انسجل', 'فكّة / باقي زبون'].map((t) => `<button type="button" data-rs="${esc(t)}">${esc(t)}</button>`).join('')}</div></div>
       ${moneyField('qi', 'مجموع الكي كارد حسب تطبيق الكي', c.qiIn)}
       <div class="field" id="qw" hidden><label id="ql">سبب فرق الكي كارد</label><input class="input" name="qr"></div>
       ${moneyField('pos', 'مجموع الـPOS حسب ورقة الجهاز', c.posIn || 0)}
@@ -2237,8 +2267,28 @@
         sb.querySelector('#rw').hidden = !(touched && d1); sb.querySelector('#qw').hidden = !d2;
         sb.querySelector('#rl').textContent = d1 > 0 ? `زيادة ${fmt(d1)} — شنو السبب؟` : `نقص ${fmt(-d1)} — شنو السبب؟`;
         sb.querySelector('#ql').textContent = d2 > 0 ? `الجهاز أكثر بـ ${fmt(d2)} — السبب؟` : `الجهاز أقل بـ ${fmt(-d2)} — السبب؟`;
+        // «انحسبت بمكان غلط»: نقص الكاش = زيادة الكي كارد/POS (أو بالعكس)
+        const hit = touched && d1 ? [['qi_card', d2], ['pos', d3]].find(([, x]) => x && x === -d1) : null;
+        const wp = sb.querySelector('#wp'); const sig = hit ? `${hit[0]}:${d1}` : '';
+        if (wp.dataset.sig !== sig) {
+          wp.dataset.sig = sig;
+          if (!hit) wp.innerHTML = '';
+          else {
+            const from = d1 < 0 ? 'cash' : hit[0]; const to = d1 < 0 ? hit[0] : 'cash'; const amt = Math.abs(d1);
+            const cands = c.pays.filter((p) => p.method === from && p.amount === amt);
+            wp.innerHTML = `<div class="card" style="border:1.5px solid var(--gold-line)"><b>يبين ${fmt(amt)} انحسبت ${PM[from]} وهي ${PM[to]}</b><div class="foot-note" style="text-align:right">صحّح الدفعة والجرد يتطابق.</div>
+              ${cands.length ? cands.map((p) => `<div class="item noic"><div class="m"><b>${esc(p.receipt_no)}</b><span>${fmt(p.amount)} ${PM[from]}${p.name ? ` · ${esc(p.name)}` : ''}</span></div><div class="e"><button class="btn btn-gold btn-sm" data-fixp="${p.id}" data-to="${to}">صحّحها لـ${PM[to]}</button></div></div>`).join('')
+                : `<div class="foot-note" style="text-align:right">ما لكيت دفعة ${PM[from]} اليوم بنفس المبلغ — صحّحها من الفاتورة، أو اختار السبب.</div>`}</div>`;
+            wp.querySelectorAll('[data-fixp]').forEach((b) => { b.onclick = () => {
+              const p = c.pays.find((x) => String(x.id) === b.dataset.fixp);
+              sendOp('payments:method', { id: p.id, method: b.dataset.to, reason: 'انحسبت بمكان غلط بالجرد' }, `تصحيح ${p.receipt_no}: ${PM[p.method]} ← ${PM[b.dataset.to]}`);
+              setTimeout(cashCloseSheet, 350);
+            }; });
+          }
+        }
         return { d1, d2, d3, touched };
       };
+      sb.querySelectorAll('[data-rs]').forEach((b) => { b.onclick = () => { sb.querySelector('[name=rs]').value = b.dataset.rs; sb.querySelectorAll('[data-rs]').forEach((y) => y.classList.toggle('on', y === b)); }; });
       sb.addEventListener('input', upd); upd();
       sb.querySelector('#ok').onclick = () => {
         const { d1, d2, d3, touched } = upd();
