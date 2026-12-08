@@ -2251,8 +2251,16 @@
     const bad = (r) => r.difference < 0 || r.qi_difference < 0;
     const lab = (v, lo, hi) => (v === 0 ? 'مطابق' : v < 0 ? lo : hi);
     const c = S.snap.cashToday;
+    const sd = c?.salesDay; const oldT = sd ? sd.old.cash + sd.old.qi_card + sd.old.pos : 0;
+    const rc = sd ? { cash: sd.paid.cash + sd.old.cash, qi: sd.paid.qi_card + sd.old.qi_card, pos: sd.paid.pos + sd.old.pos } : null;
     const today = c ? `<h2 class="sec">الصندوق اليوم</h2>
+      ${sd ? `<div class="card"><div class="kv"><span>مبيعات اليوم · ${sd.n} فاتورة</span><b class="num" style="font-size:20px">${fmt(sd.total)}</b></div>
+        <div class="kv"><b>المستلم اليوم (كاش + كي + POS)</b><b class="num gold" style="font-size:20px">${fmt(rc.cash + rc.qi + rc.pos)}</b></div>
+        <div class="kv"><span>كاش</span><b class="num green">${fmt(rc.cash)}</b></div><div class="kv"><span>كي كارد</span><b class="num">${fmt(rc.qi)}</b></div><div class="kv"><span>POS</span><b class="num">${fmt(rc.pos)}</b></div>
+        ${oldT ? `<div class="kv"><span class="muted">منها تسديد ديون قديمة</span><span class="num muted">${fmt(oldT)}</span></div>` : ''}
+        <div class="kv"><span>دين اليوم (آجل)</span><b class="num amber">${fmt(sd.due)}</b></div></div>` : ''}
       <div class="kpis">${kpi('المفروض بالصندوق', `<span class="gold">${money(c.expected)}</span>`, `كاش ${fmt(c.cashIn + (c.swapIn || 0))} − مصاريف ${fmt(c.spendOut)} − لعملاء ${fmt(c.cashOut)}`, 'wide')}${kpi('كي كارد اليوم', money(c.qiIn), `${c.moves} حركة`)}${c.posIn ? kpi('POS اليوم', money(c.posIn), 'يطابق ورقة الجهاز') : ''}${kpi('الجرد', c.closing ? (c.closing.difference || c.closing.qi_difference ? '<span class="red">بيه فرق</span>' : '<span class="green">مطابق</span>') : '<span class="muted">لم يُجرد</span>', c.closing ? `${esc(c.closing.closed_by_name)} · ${c.closing.difference ? `كاش ${c.closing.difference > 0 ? '+' : ''}${fmt(c.closing.difference)}` : 'كاش مطابق'}` : '')}</div>
+      ${(c.lines || []).length ? `<div class="card"><div class="kv"><b>شلون طلع المفروض بالصندوق</b></div>${c.lines.map(([l, v, n]) => `<div class="kv"><span>${esc(l)}${n ? `<br><small class="muted">${esc(n)}</small>` : ''}</span><b class="num ${v < 0 ? 'red' : 'green'}">${v > 0 ? '+' : '−'}${fmt(Math.abs(v))}</b></div>`).join('')}<div class="kv"><b>= المفروض</b><b class="num gold">${fmt(c.expected)}</b></div></div>` : ''}
       ${pendingRows(['cash:close'])}
       ${c.day === todayStr() && !pendingOf(['cash:close']).length ? `<button class="btn ${c.closing ? 'btn-ghost' : 'btn-gold'} btn-block" id="jrd">${icon('cash', 18)} ${c.closing ? 'إعادة جرد اليوم' : 'جرد الصندوق اليوم'}</button>` : ''}
       ${c.closing && (c.closing.reason || c.closing.qi_reason) ? `<div class="note">السبب: ${esc([c.closing.reason, c.closing.qi_reason].filter(Boolean).join(' / '))}</div>` : ''}
