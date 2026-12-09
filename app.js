@@ -1274,7 +1274,7 @@
       } else if (o.type === 'me:adjust') {
         const mth = MK(p.method); const diff = (p.counted || 0) - m.bal[mth]; if (!diff) continue;
         m.bal[mth] += diff; m.bal.total += diff; m.adjust = (m.adjust || 0) + diff;
-        m.adjusts.unshift({ id: `p${o.id}`, pending: true, amount: diff, method: mth, reason: ({ last: 'باقي من الشهر الفات', client: 'زبون انطاني وما سجلته', spent: 'صرفت وما سجلته', office: 'دفعت للمكتب', moved: 'انتقلت بين الكاش والكي والـPOS' })[p.reason] || 'ما أعرف', day: p.day || todayStr() });
+        m.adjusts.unshift({ id: `p${o.id}`, pending: true, amount: diff, method: mth, reason: ({ last: 'باقي من الشهر الفات', client: 'زبون انطاني وما سجلته', spent: 'صرفت وما سجلته', office: 'دفعت للمكتب', moved: 'انتقلت بين الكاش والكي والـPOS' })[p.reason] || 'ما أعرف', notes: p.notes || '', day: p.day || todayStr() });
       } else if (o.type === 'me:adjustDelete') {
         const i = m.adjusts.findIndex((y) => String(y.id) === String(p.id)); if (i < 0) continue;
         const a = m.adjusts[i]; m.bal[MK(a.method)] -= a.amount; m.bal.total -= a.amount; m.adjust -= a.amount; m.adjusts.splice(i, 1);
@@ -1364,7 +1364,7 @@
       mv: () => {
         const rows = [
           ...m.moves.map((x) => ({ day: x.day, k: `mv:${x.id}`, t: x.category || x.debt_name || MV[x.kind] || '', s: `${x.pending ? PEND : ''}${esc(x.notes || '')} ${x.day}${how(x)}`, v: `${sign(x)}${fmt(x.amount)}`, c: sign(x) === '+' ? 'green' : '' })),
-          ...m.adjusts.map((x) => ({ day: x.day, k: `adj:${x.id}`, t: `تسوية جيبك${x.method !== 'cash' ? ` (${MNM[x.method] || 'كي كارد'})` : ''}`, s: `${x.pending ? PEND : ''}${esc(x.reason || '')} · ${x.day}`, v: `${x.amount > 0 ? '+' : '−'}${fmt(Math.abs(x.amount))}`, c: x.amount > 0 ? 'green' : 'red' })),
+          ...m.adjusts.map((x) => ({ day: x.day, k: `adj:${x.id}`, t: `تسوية جيبك${x.method !== 'cash' ? ` (${MNM[x.method] || 'كي كارد'})` : ''}`, s: `${x.pending ? PEND : ''}${esc(adjTxt(x))} · ${x.day}`, v: `${x.amount > 0 ? '+' : '−'}${fmt(Math.abs(x.amount))}`, c: x.amount > 0 ? 'green' : 'red' })),
           ...m.days.map((x) => ({ day: x.day, k: `day:${x.day}`, t: 'جرد الصندوق', s: `${x.pending ? PEND : ''}${x.day} · كاش ${fmt(x.cashPart)}${x.qi ? ` + كي ${fmt(x.qi)}` : ''}${x.pos ? ` + POS ${fmt(x.pos)}` : ''}${!x.qi && !x.pos && x.card ? ` + بطاقات ${fmt(x.card)}` : ''}`, v: `+${fmt(x.amount)}`, c: 'green' })),
         ].sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0));
         return rows.length ? `<div class="card flush">${rows.map((r) => `<button class="item noic press" style="width:100%" data-me="${r.k}"><div class="m"><b>${esc(r.t)}</b><span>${r.s}</span></div><div class="e"><b class="${r.c}">${r.v}</b></div></button>`).join('')}</div>` : '<div class="foot-note">ماكو حركات هالشهر</div>';
@@ -1401,6 +1401,8 @@
       </div>`;
     return { m, panel, html };
   }
+  // سبب التسوية: إذا «ما أعرف» وبيها ملاحظة نعرض الملاحظة بداله
+  const adjTxt = (x) => (x.notes ? (x.reason === 'ما أعرف' ? x.notes : `${x.reason} · ${x.notes}`) : x.reason || '');
   const MNM = { cash: 'كاش', qi: 'كي كارد', pos: 'POS', card: 'كي كارد' };
   const meMethod = (cur = 'cash') => `<div class="field"><label>دفعتها</label>${seg('mth', [['cash', 'كاش'], ['qi', 'كي كارد'], ['pos', 'POS']], cur === 'card' ? 'qi' : cur)}</div>`;
   const meCats = (cats, cur) => `<div class="field me-cat"><label>القسم</label>${seg('cat', cats.slice(0, 4).map((c) => [c, c]), cats.slice(0, 4).includes(cur) ? cur : '')}<div style="height:6px"></div>${seg('cat2', cats.slice(4).map((c) => [c, c]), cats.slice(4).includes(cur) ? cur : '')}</div>`;
@@ -1472,7 +1474,7 @@
     const x = meView().adjusts.find((y) => String(y.id) === String(id)); if (!x) return;
     if (x.pending) return toast('هالتسوية بعدها تتزامن ويا الحاسبة');
     openSheet('تسوية جيبك', `<div class="card"><div class="me-row"><div class="h"><b>${x.amount > 0 ? 'جيبك كان أكثر' : 'جيبك كان أقل'}</b><span>${fmt(Math.abs(x.amount))}</span></div></div>
-      <div class="me-row"><div class="h"><b>السبب</b><span>${esc(x.reason || '')}</span></div></div><div class="me-row"><div class="h"><b>اليوم</b><span>${x.day}</span></div></div></div>
+      <div class="me-row"><div class="h"><b>السبب</b><span>${esc(x.reason || '')}</span></div></div>${x.notes ? `<div class="me-row"><div class="h"><b>ملاحظة</b><span>${esc(x.notes)}</span></div></div>` : ''}<div class="me-row"><div class="h"><b>اليوم</b><span>${x.day}</span></div></div></div>
       <button class="btn btn-ghost btn-block red" id="del">حذف التسوية</button>`, (sb) => {
       sb.querySelector('#del').onclick = () => { if (confirm('حذف التسوية؟')) sendOp('me:adjustDelete', { id: x.id }, `حذف تسوية ${fmt(x.amount)}`); };
     });
@@ -1497,36 +1499,54 @@
       <div class="card" id="cmp"></div>
       <div class="field" id="whyf"></div>
       <div class="field" id="tof" hidden></div>
+      <div class="field" id="whof" hidden><label id="whol">لمنو سدّدت؟</label><input class="input" name="who" maxlength="60" placeholder="اسم الشخص"></div>
+      <div class="field"><label id="ntl">ملاحظة (اختياري)</label><input class="input" name="nt" maxlength="120" placeholder="مثال: سددت لعلي اللي طلبني من الشهر الفات"></div>
       <div class="foot-note" id="tip" style="text-align:right"></div>
       <button class="btn btn-gold btn-block" id="ok">${icon('check', 18)} طابق جيبي</button>`, (sb) => {
       // زيادة: منين اجت؟ نقص: وين راحت؟
       // «حسبتها بمكان ثاني»: الفرق ينتقل بين الكاش والكي كارد والـPOS — جيبك الكلي ما يتغير
       let to = null;
-      const W = { plus: [['moved', 'إجت من مكان ثاني'], ['last', 'باقي من الشهر الفات'], ['client', 'زبون وما سجلته'], ['unknown', 'ما أعرف']], minus: [['moved', 'حسبتها بمكان ثاني'], ['spent', 'صرفت وما سجلته'], ['office', 'دفعت للمكتب'], ['unknown', 'ما أعرف']] };
-      let side = ''; let why = () => 'unknown';
+      const W = { plus: [['moved', 'إجت من مكان ثاني'], ['last', 'باقي من الشهر الفات'], ['client', 'زبون وما سجلته'], ['gave', 'شخص انطاني / رجّعلي'], ['other', 'غيره (أكتبه)'], ['unknown', 'ما أعرف']], minus: [['moved', 'حسبتها بمكان ثاني'], ['spent', 'صرفت وما سجلته'], ['paid', 'سدّدت لشخص يطلبني'], ['office', 'دفعت للمكتب'], ['other', 'غيره (أكتبه)'], ['unknown', 'ما أعرف']] };
+      let side = ''; let cur = 'moved'; const why = () => cur;
       const upd = () => {
         const sys = b[mth]; const d = (mval(sb, 'amt') || 0) - sys;
         const nside = d < 0 ? 'minus' : 'plus';
         const others = ['cash', 'qi', 'pos'].filter((k) => k !== mth); if (!others.includes(to)) to = others[0];
-        if (nside !== side) { side = nside; sb.querySelector('#whyf').innerHTML = `<label>${d < 0 ? 'وين راح الفرق؟' : 'منين الفرق؟'}</label>${seg('why', W[side], W[side][0][0])}`; why = bindSeg(sb, 'why', () => upd()); }
+        if (nside !== side) {
+          side = nside; cur = W[side][0][0];
+          sb.querySelector('#whyf').innerHTML = `<label>${d < 0 ? 'وين راح الفرق؟' : 'منين الفرق؟'}</label><div class="chips wrap">${W[side].map(([k, l]) => `<button type="button" data-why="${k}" class="${k === cur ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+          sb.querySelectorAll('[data-why]').forEach((x) => { x.onclick = () => { cur = x.dataset.why; sb.querySelectorAll('[data-why]').forEach((y) => y.classList.toggle('on', y === x)); upd(); }; });
+        }
+        const r0 = why(); sb.querySelector('#whof').hidden = !(r0 === 'paid' || r0 === 'gave');
+        sb.querySelector('#whol').textContent = r0 === 'paid' ? 'لمنو سدّدت؟' : 'منو انطاك؟';
+        sb.querySelector('#ntl').textContent = r0 === 'other' ? 'شنو السبب؟ *' : 'ملاحظة (اختياري)';
         sb.querySelector('#cmp').innerHTML = `<div class="me-row"><div class="h"><b>حسب النظام</b><span>${fmt(sys)}</span></div></div><div class="me-row"><div class="h"><b>${d >= 0 ? 'جيبك أكثر بـ' : 'جيبك أقل بـ'}</b><span class="${d >= 0 ? 'green' : 'red'}"><b>${fmt(Math.abs(d))}</b></span></div></div>`;
         const tf = sb.querySelector('#tof'); tf.hidden = !(why() === 'moved' && d);
         if (!tf.hidden && tf.dataset.k !== `${mth}${d < 0}`) { tf.dataset.k = `${mth}${d < 0}`; tf.innerHTML = `<label>${d < 0 ? 'وين حسبتها؟' : 'منين إجت؟'}</label>${seg('to', others.map((k) => [k, MNM[k]]), to)}`; bindSeg(sb, 'to', (v) => { to = v; upd(); }); }
         if (why() === 'moved' && d) { sb.querySelector('#tip').textContent = `${MNM[mth]} يصير ${fmt(sys + d)} · ${MNM[to]} ${d < 0 ? 'يزيد' : 'ينقص'} ${fmt(Math.abs(d))} · المجموع ما يتغير.`; return; }
-        sb.querySelector('#tip').textContent = why() === 'client' ? 'سجّل الفاتورة أو التسديد بالبرنامج هم، لأن هذا دخل مكتب ناقص.' : why() === 'office' ? 'إذا دفعت مصروف للمكتب من جيبك، الأحسن تسجله بالمصاريف «من جيبي» حتى يبين بحسابات المكتب.' : why() === 'spent' ? 'ينسجل نقص بجيبك. إذا تتذكر على شنو، سجّله «صرفت» بدل التسوية.' : 'حسابات المكتب ما تتأثر.';
+        sb.querySelector('#tip').textContent = why() === 'paid' ? `ينسجل مصروف ${fmt(Math.abs(d))} باسم الشخص (قسم «أخرى»)، ويبين بمصاريفك ويا الملاحظة.` : why() === 'gave' || why() === 'other' ? 'ينسجل فرق بجيبك ويا ملاحظتك. حسابات المكتب ما تتأثر.' : why() === 'client' ? 'سجّل الفاتورة أو التسديد بالبرنامج هم، لأن هذا دخل مكتب ناقص.' : why() === 'office' ? 'إذا دفعت مصروف للمكتب من جيبك، الأحسن تسجله بالمصاريف «من جيبي» حتى يبين بحسابات المكتب.' : why() === 'spent' ? 'ينسجل نقص بجيبك. إذا تتذكر على شنو، سجّله «صرفت» بدل التسوية.' : 'حسابات المكتب ما تتأثر.';
       };
       bindSeg(sb, 'mth', (v) => { mth = v; to = null; sb.querySelector('#tof').dataset.k = ''; sb.querySelector('[name=amt]').value = b[v] ? fmt(b[v]) : ''; upd(); });
       sb.querySelector('[name=amt]').addEventListener('input', upd); upd();
       sb.querySelector('#ok').onclick = () => {
         const c = mval(sb, 'amt') || 0; if (c === b[mth]) return toast('مطابق — ماكو فرق');
-        const r = why();
+        const r = why(); const nt = val(sb, 'nt'); const who = val(sb, 'who');
+        if (r === 'other' && !nt) return toast('اكتب السبب', true);
+        if (r === 'paid') {
+          if (!who) return toast('اكتب اسم الشخص', true);
+          const a = b[mth] - c;
+          return sendOp('me:move', { kind: 'expense', amount: a, category: 'أخرى', notes: `سدّدت ل${who}${nt ? ` — ${nt}` : ''}`, method: mth, day: todayStr() }, `سدّدت ل${who} ${fmt(a)}`);
+        }
+        // الأسباب الجديدة تنحفظ «ما أعرف» بالحاسبة، والوصف بالملاحظة (بدون تغيير برنامج المكتب)
+        const notes = r === 'gave' ? `${who ? `انطاني ${who}` : 'شخص انطاني'}${nt ? ` — ${nt}` : ''}` : nt;
+        const reason = r === 'gave' || r === 'other' ? 'unknown' : r;
         if (r === 'moved') {
           const d = c - b[mth];
-          sendOp('me:adjust', { counted: c, method: mth, reason: 'moved', day: todayStr() }, `نقل ${fmt(Math.abs(d))} بين ${MNM[mth]} و${MNM[to]}`);
-          sendOp('me:adjust', { counted: b[to] - d, method: to, reason: 'moved', day: todayStr() }, `نقل ${fmt(Math.abs(d))} بين ${MNM[mth]} و${MNM[to]}`);
+          sendOp('me:adjust', { counted: c, method: mth, reason: 'moved', notes, day: todayStr() }, `نقل ${fmt(Math.abs(d))} بين ${MNM[mth]} و${MNM[to]}`);
+          sendOp('me:adjust', { counted: b[to] - d, method: to, reason: 'moved', notes, day: todayStr() }, `نقل ${fmt(Math.abs(d))} بين ${MNM[mth]} و${MNM[to]}`);
           return;
         }
-        sendOp('me:adjust', { counted: c, method: mth, reason: r, day: todayStr() }, `عدّيت جيبي (${MNM[mth]}): ${fmt(c)}`);
+        sendOp('me:adjust', { counted: c, method: mth, reason, notes, day: todayStr() }, `عدّيت جيبي (${MNM[mth]}): ${fmt(c)}`);
       };
     });
   }
